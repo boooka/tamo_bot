@@ -1,13 +1,5 @@
 """
-Handlers for user authentication flow.
-
-FSM states:
-    idle → awaiting_username → awaiting_password → subscribed
-
-Commands:
-    /start  — show menu
-    /sub    — start subscribe flow
-    /unsub  — unsubscribe
+Auth handlers: /start, /sub, /unsub, language selection.
 """
 from aiogram import Router, F
 from aiogram.filters import Command
@@ -15,7 +7,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove
 
-from db.queries import add_user, remove_user, get_user, clear_tasks, delete_message_id
+from config import MASTER_USER
+from db.queries import add_user, remove_user, get_user, clear_tasks, delete_message_id, set_user_lang
+from i18n import t, LANG_NAMES, DEFAULT_LANG
 from tamo.session import TamoClient
 
 router = Router()
@@ -26,49 +20,54 @@ class AuthStates(StatesGroup):
     awaiting_password = State()
 
 
-def main_menu() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="📋 Расписание сегодня")],
-            [KeyboardButton(text="❌ Отписаться")],
-        ],
-        resize_keyboard=True,
-    )
+def main_menu(lang: str, tamo_user: str = "") -> ReplyKeyboardMarkup:
+    is_master = tamo_user == MASTER_USER
+    rows = [
+        [KeyboardButton(text=t(lang, "btn_schedule")), KeyboardButton(text=t(lang, "btn_homework"))],
+        [KeyboardButton(text=t(lang, "btn_diary")), KeyboardButton(text=t(lang, "btn_exams"))],
+        [KeyboardButton(text=t(lang, "btn_lessons")), KeyboardButton(text=t(lang, "btn_messages"))],
+        [KeyboardButton(text=t(lang, "btn_language")), KeyboardButton(text=t(lang, "btn_unsub"))],
+    ]
+    if is_master:
+        rows.append([KeyboardButton(text=t(lang, "btn_master"))])
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
-# ── /start ────────────────────────────────────────────────────────────────────
+def lang_menu() -> ReplyKeyboardMarkup:
+    buttons = [[KeyboardButton(text=name)] for name in LANG_NAMES.values()]
+    return ReplyKeyboardMarkup(keyboard=buttons, resize_keyboard=True)
+
+
+# ── /start ─────────────────────────────────────────────────────────────────────
 
 @router.message(Command("start"))
 async def cmd_start(msg: Message, state: FSMContext):
     await state.clear()
     user = await get_user(msg.chat.id)
     if user:
-        await msg.answer("Вы уже подписаны! Используйте меню ниже.", reply_markup=main_menu())
+        await msg.answer(t(user["lang"], "already_subscribed"),
+                         reply_markup=main_menu(user["lang"], user["tamo_user"]))
     else:
-        await msg.answer(
-            "👋 Привет! Я бот для расписания <b>tamo.lt</b>.\n\n"
-            "Отправьте /sub чтобы подписаться.",
-            parse_mode="HTML",
-        )
+        await msg.answer(t(DEFAULT_LANG, "welcome"), parse_mode="HTML")
 
 
-# ── Subscribe flow ────────────────────────────────────────────────────────────
+# ── Subscribe ──────────────────────────────────────────────────────────────────
 
 @router.message(Command("sub"))
 async def cmd_sub(msg: Message, state: FSMContext):
     user = await get_user(msg.chat.id)
     if user:
-        await msg.answer("Вы уже подписаны.", reply_markup=main_menu())
+        await msg.answer(t(user["lang"], "already_subscribed"),
+                         reply_markup=main_menu(user["lang"], user["tamo_user"]))
         return
-
-    await msg.answer("Введите ваш логин от tamo.lt:", reply_markup=ReplyKeyboardRemove())
+    await msg.answer(t(DEFAULT_LANG, "enter_login"), reply_markup=ReplyKeyboardRemove())
     await state.set_state(AuthStates.awaiting_username)
 
 
 @router.message(AuthStates.awaiting_username)
 async def got_username(msg: Message, state: FSMContext):
     await state.update_data(username=msg.text.strip())
-    await msg.answer("Теперь введите пароль:")
+    await msg.answer(t(DEFAULT_LANG, "enter_password"))
     await state.set_state(AuthStates.awaiting_password)
 
 
@@ -77,46 +76,75 @@ async def got_password(msg: Message, state: FSMContext):
     data = await state.get_data()
     username = data["username"]
     password = msg.text.strip()
-
-    # delete the message with password for security
     try:
         await msg.delete()
     except Exception:
         pass
 
-    await msg.answer("⏳ Проверяю данные...")
+    await msg.answer(t(DEFAULT_LANG, "checking_creds"))
 
     client = TamoClient(username, password)
     ok = await client.login()
     await client.close()
 
     if not ok:
-        await msg.answer(
-            "❌ Не удалось войти. Проверьте логин и пароль и попробуйте снова (/sub)."
-        )
+        await msg.answer(t(DEFAULT_LANG, "auth_fail"))
         await state.clear()
         return
 
-    await add_user(msg.chat.id, username, password)
+    await add_user(msg.chat.id, username, password, DEFAULT_LANG)
     await state.clear()
-    await msg.answer(
-        "✅ Вы подписаны! Расписание и домашние задания будут обновляться каждые несколько минут.",
-        reply_markup=main_menu(),
-    )
+    await msg.answer(t(DEFAULT_LANG, "auth_ok"),
+                     reply_markup=main_menu(DEFAULT_LANG, username))
 
 
-# ── Unsubscribe ───────────────────────────────────────────────────────────────
+# ── Unsubscribe ────────────────────────────────────────────────────────────────
 
 @router.message(Command("unsub"))
-@router.message(F.text == "❌ Отписаться")
-async def cmd_unsub(msg: Message, state: FSMContext):
+async def cmd_unsub_command(msg: Message, state: FSMContext):
+    await _do_unsub(msg, state)
+
+
+async def _do_unsub(msg: Message, state: FSMContext):
     await state.clear()
     user = await get_user(msg.chat.id)
     if not user:
-        await msg.answer("Вы не подписаны.", reply_markup=ReplyKeyboardRemove())
+        await msg.answer(t(DEFAULT_LANG, "already_not_subscribed"), reply_markup=ReplyKeyboardRemove())
         return
-
+    lang = user["lang"]
     await remove_user(msg.chat.id)
     await clear_tasks(msg.chat.id)
     await delete_message_id(msg.chat.id)
-    await msg.answer("Вы отписались. До свидания!", reply_markup=ReplyKeyboardRemove())
+    await msg.answer(t(lang, "unsubscribed"), reply_markup=ReplyKeyboardRemove())
+
+
+# ── Language selection ─────────────────────────────────────────────────────────
+
+@router.message(F.text.in_({t(lang, "btn_language") for lang in LANG_NAMES}))
+async def show_language_menu(msg: Message):
+    user = await get_user(msg.chat.id)
+    lang = user["lang"] if user else DEFAULT_LANG
+    await msg.answer(t(lang, "choose_language"), reply_markup=lang_menu())
+
+
+@router.message(F.text.in_(set(LANG_NAMES.values())))
+async def set_language(msg: Message):
+    # find lang code by display name
+    lang_code = next((k for k, v in LANG_NAMES.items() if v == msg.text), None)
+    if not lang_code:
+        return
+    user = await get_user(msg.chat.id)
+    if not user:
+        await msg.answer(t(DEFAULT_LANG, "not_subscribed"))
+        return
+    await set_user_lang(msg.chat.id, lang_code)
+    user["lang"] = lang_code
+    await msg.answer(t(lang_code, "language_set"),
+                     reply_markup=main_menu(lang_code, user["tamo_user"]))
+
+
+# ── Unsub button (language-aware) ──────────────────────────────────────────────
+
+@router.message(F.text.in_({t(lang, "btn_unsub") for lang in LANG_NAMES}))
+async def btn_unsub(msg: Message, state: FSMContext):
+    await _do_unsub(msg, state)

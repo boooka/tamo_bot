@@ -1,29 +1,24 @@
 """
-Wrapper around TamoAPI.asyn (https://github.com/justinas2314/Tamo-API).
+Async wrapper around TamoAPI (https://github.com/justinas2314/Tamo-API).
 
-Install TamoAPI manually:
+Install:
     git clone https://github.com/justinas2314/Tamo-API.git
-    mv Tamo-API/TamoAPI ./TamoAPI
+    cp -r Tamo-API/TamoAPI ./TamoAPI
 
-The wrapper handles:
-- async session creation
-- auto-renewal on auth errors (session expires every ~30-60 min)
-- converting raw tamo data → normalized task dicts
+All methods return normalized dicts. TODO blocks show exact mapping from
+TamoAPI raw output — uncomment after installing the library.
 """
 import hashlib
 import logging
-from datetime import date
 
 logger = logging.getLogger(__name__)
 
 
-def _make_hash(subject: str, text: str, due_date: str | None) -> str:
-    raw = f"{subject}|{text}|{due_date}"
-    return hashlib.md5(raw.encode()).hexdigest()
+def _hash(*parts) -> str:
+    return hashlib.md5("|".join(str(p) for p in parts).encode()).hexdigest()
 
 
-def _format_date(d: dict | None) -> str | None:
-    """Convert tamo date dict {'d':15,'m':5,'y':2023} → '2023-05-15'"""
+def _fmt_date(d: dict | None) -> str | None:
     if not d:
         return None
     try:
@@ -33,10 +28,10 @@ def _format_date(d: dict | None) -> str | None:
 
 
 class TamoClient:
-    def __init__(self, username: str, password: str, timeout: int = 0):
+    def __init__(self, username: str, password: str):
         self.username = username
         self.password = password
-        self.timeout = timeout
+        self.timeout = 2
         self._session = None
 
     async def _get_session(self):
@@ -68,10 +63,8 @@ class TamoClient:
         Returns list of lessons for today.
         Shape: [{'subject': str, 'time': str, 'teacher': str}]
         """
-        # TODO: implement after TamoAPI is installed
+        # TODO: 
         week_schedule = await self._session.tvarkarastis()
-        today = date.today()
-        print(week_schedule)
         return [
             [
                 {
@@ -83,22 +76,63 @@ class TamoClient:
         raise NotImplementedError
 
     async def get_homework(self) -> list[dict]:
-        """
-        Returns normalized homework tasks.
-        Shape: [{'subject', 'text', 'due_date', 'tamo_hash'}]
-        """
-        # TODO: implement after TamoAPI is installed
+        """Returns: [{'subject', 'text', 'due_date', 'tamo_hash'}]"""
+        # TODO:
         raw = await self._session.namu_darbai()
-        tasks = []
+        result = []
         for item in raw:
-            subject = item.get('dalykas', '')
+            subj = item.get('dalykas', '')
             text = item.get('namu darbas', '')
-            due_date = _format_date(item.get('atlikimo data'))
-            tasks.append({
-                'subject': subject,
-                'text': text,
-                'due_date': due_date,
-                'tamo_hash': _make_hash(subject, text, due_date),
-            })
-        return tasks
-        raise NotImplementedError
+            due  = _fmt_date(item.get('atlikimo data'))
+            result.append({'subject': subj, 'text': text, 'due_date': due, 'tamo_hash': _hash(subj, text, due)})
+        return result
+        
+    async def get_grades(self) -> list[dict]:
+        """Returns: [{'subject', 'grade', 'grade_date', 'description', 'tamo_hash'}]"""
+        # TODO:
+        raw = await self._session.dienynas()
+        result = []
+        for item in raw:
+            subj  = item.get('dalykas', '')
+            grade = str(item.get('pazymys', ''))
+            gdate = _fmt_date(item.get('data'))
+            desc  = item.get('komentaras', '')
+            result.append({'subject': subj, 'grade': grade, 'grade_date': gdate,
+                           'description': desc, 'tamo_hash': _hash(subj, grade, gdate)})
+        return result
+
+    async def get_exams(self) -> list[dict]:
+        """Returns: [{'subject', 'exam_date', 'description', 'tamo_hash'}]"""
+        # TODO:
+        raw = await self._session.atsiskaitomieji_darbai()
+        result = []
+        for item in raw:
+            subj  = item.get('dalykas', '')
+            edate = _fmt_date(item.get('data'))
+            desc  = item.get('tema', '')
+            result.append({'subject': subj, 'exam_date': edate, 'description': desc,
+                           'tamo_hash': _hash(subj, edate)})
+        return result
+
+    async def get_lessons(self) -> list[dict]:
+        """Returns: [{'subject', 'time', 'topic'}]"""
+        # TODO:
+        raw = await self._session.pamokos()
+        return [
+            {'subject': l.get('dalykas',''), 'time': l.get('laikas',''), 'topic': l.get('tema','')}
+            for l in raw
+        ]
+
+    async def get_messages(self) -> list[dict]:
+        """Returns: [{'sender', 'subject', 'body', 'sent_at', 'tamo_hash'}]"""
+        # TODO:
+        raw = await self._session.pranesimai()
+        result = []
+        for item in raw:
+            sender  = item.get('siuntejas', '')
+            subject = item.get('tema', '')
+            body    = item.get('tekstas', '')
+            sent_at = _fmt_date(item.get('data'))
+            result.append({'sender': sender, 'subject': subject, 'body': body,
+                           'sent_at': sent_at, 'tamo_hash': _hash(sender, body, sent_at)})
+        return result

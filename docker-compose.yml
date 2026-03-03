@@ -6,38 +6,23 @@ services:
       target: runtime
     image: tamo_bot:latest
     container_name: tamo_bot
-
     restart: unless-stopped
-
     env_file:
       - .env
-
     volumes:
-      # persist SQLite database outside the container
       - tamo_data:/app/data
-
     environment:
       - DB_PATH=/app/data/tamo_bot.db
-
-    # resource limits — safe for a home server
     deploy:
       resources:
         limits:
           memory: 256M
           cpus: "0.5"
-
     logging:
       driver: "json-file"
       options:
         max-size: "10m"
         max-file: "3"
-
-    healthcheck:
-      test: ["CMD", "python", "-c", "import os; open('/app/data/.healthcheck','w').close()"]
-      interval: 60s
-      timeout: 10s
-      retries: 3
-      start_period: 15s
 
 volumes:
   tamo_data:

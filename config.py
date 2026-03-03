@@ -8,6 +8,8 @@ BOT_TOKEN: str = os.getenv("BOT_TOKEN", "")
 FERNET_KEY: str = os.getenv("FERNET_KEY", "")
 CHECK_INTERVAL_MINUTES: int = int(os.getenv("CHECK_INTERVAL_MINUTES", "5"))
 DB_PATH: str = os.getenv("DB_PATH", "data/tamo_bot.db")
+DEEPL_API_KEY: str = os.getenv("DEEPL_API_KEY", "")
+MASTER_USER: str = os.getenv("MASTER_USER", "")
 
 if not BOT_TOKEN:
     raise ValueError("BOT_TOKEN is not set in .env")

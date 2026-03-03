@@ -2,6 +2,8 @@ import re
 
 import bs4
 
+from main import logger
+
 REGEX = list(map(re.compile,
                  [
                      "(..):(..)",
@@ -15,20 +17,28 @@ REGEX = list(map(re.compile,
                      "(....)-(..)-(..)T(..):(..):(..)"
                  ]))
 
+parser = "html.parser"
 
 async def open_url(session, url, *args, **kwargs):
     async with session.get(url, *args, **kwargs) as r:
         assert r.status == 200
         html = await r.text()
-    return html
+    parser = kwargs.get("parser", parser) or parser
+    soup = bs4.BeautifulSoup(html, parser)
+    logger.debug(f"--------------------------------\n"
+                 f"GET: {url}\n{soup.text}")
+    return soup
 
 
 async def post_req(session, url, *args, **kwargs):
     async with session.post(url, *args, **kwargs) as r:
         assert r.status == 200
         html = await r.text()
-    return html
-
+    parser = kwargs.get("parser", parser) or parser
+    soup = bs4.BeautifulSoup(html, parser)
+    logger.debug(f"--------------------------------\n"
+                 f"POST: {url}\n{soup.text}")
+    return soup
 
 def menuo1(raw):
     return {
@@ -164,11 +174,10 @@ def get_info(junk):
     return temp
 
 
-async def log_in(session, parser, username, password, check):
+async def log_in(session, username, password, check):
     data = dict()
-    first_soup = bs4.BeautifulSoup(await open_url(session, "https://dienynas.tamo.lt/Prisijungimas/Login"), parser)
+    first_soup = await open_url(session, "https://dienynas.tamo.lt/Prisijungimas/Login")
     for i in first_soup.find_all("input"):
-        print(i)
         key = i.get("id")
         if key is None:
             key = i.get("name")
@@ -178,8 +187,7 @@ async def log_in(session, parser, username, password, check):
     data["UserName"] = username
     data["Password"] = password
     if check:
-        soup = bs4.BeautifulSoup(await post_req(session, "https://dienynas.tamo.lt/?clickMode=True", data=data), parser)
-        print(soup.text)
+        soup = await post_req(session, "https://dienynas.tamo.lt/?clickMode=True", data=data)
         if "Prisijungimas" in soup.find("title").text:
             raise AssertionError("Incorrect Login Info")
     else:
@@ -189,7 +197,7 @@ async def log_in(session, parser, username, password, check):
 async def tvarkarastis(session, parser, savaite):
     url = ("https://dienynas.tamo.lt/TvarkarascioIrasas/MokinioTvarkarastis"
            if savaite is None else f"https://dienynas.tamo.lt/TvarkarascioIrasas/MokinioTvarkarastis?data={savaite}")
-    soup = bs4.BeautifulSoup(await open_url(session, url), parser)
+    soup = await open_url(session, url)
     data = []
     for i in soup.find_all("table", class_="full_width form-horizontal table table-hover table-responsive"):
         temp = []
@@ -218,13 +226,13 @@ async def tvarkarastis(session, parser, savaite):
 
 async def dienynas(session, parser, metai, menuo):
     if metai is not None and menuo is not None:
-        soup = bs4.BeautifulSoup(await post_req(
+        soup = await post_req(
             session, "https://dienynas.tamo.lt/Pamoka/MokinioDienynasTable", data={
                 "metai": str(metai),
                 "menuo": str(menuo)
-            }), parser)
+            })
     else:
-        soup = bs4.BeautifulSoup(await open_url(session, "https://dienynas.tamo.lt/Pamoka/MokinioDienynas"), parser)
+        soup = await open_url(session, "https://dienynas.tamo.lt/Pamoka/MokinioDienynas")
     stripped_page = soup.find_all(class_="dienynas")[1]
     day = savaites_diena(stripped_page.find("div").text.strip())
 
@@ -275,12 +283,12 @@ async def pamokos(session, parser, metai, menesis, mmid):
         url = f"https://dienynas.tamo.lt/Pamoka/MokinioPamokuPartial?moksloMetuMenesiaiId={mmid}&krautiVisaMenesi=True"
     else:
         # have to make an extra request if metai and menesis are not specified
-        soup = bs4.BeautifulSoup(await open_url(session, "https://dienynas.tamo.lt/Pamoka/Sarasas"), parser)
+        soup = await open_url(session, "https://dienynas.tamo.lt/Pamoka/Sarasas")
         for i in reversed(soup.find_all("a")):
             if "Daugiau" in i.text:
                 url = "https://dienynas.tamo.lt" + i["href"]
                 break
-    soup = bs4.BeautifulSoup(await post_req(session, url), parser)
+    soup = await post_req(session, url)
     data = []
     for i in soup.find_all(class_="row", recursive=False):
         raw_menuo, raw_diena, raw_sav = i.find_all(class_="f-header")[1:4]
@@ -317,15 +325,19 @@ async def pamokos(session, parser, metai, menesis, mmid):
 
 
 async def namu_darbai(session, parser, nuo_data, iki_data, dalyko_id, metodas):
+    url = "https://dienynas.tamo.lt/Darbai/NamuDarbai"
     if nuo_data is None or iki_data is None:
-        soup = bs4.BeautifulSoup(await open_url(session, "https://dienynas.tamo.lt/Darbai/NamuDarbai"), parser)
+        func = open_url
+        data = None
     else:
-        soup = bs4.BeautifulSoup(await post_req(session, "https://dienynas.tamo.lt/Darbai/NamuDarbai",
-                                                data={
-                                                    "DateFilterMode": metodas,
-                                                    "DataNuo": nuo_data,
-                                                    "DataIki": iki_data,
-                                                    "DalykoId": str(dalyko_id)}), parser)
+        data={
+            "DateFilterMode": metodas,
+            "DataNuo": nuo_data,
+            "DataIki": iki_data,
+            "DalykoId": str(dalyko_id)
+        }
+
+    soup = await func(session, url, data=data)
     data = []
     soup = soup.find("div", class_="namu_darbai_content")
     for i in soup.find_all("div"):
@@ -348,20 +360,15 @@ async def namu_darbai(session, parser, nuo_data, iki_data, dalyko_id, metodas):
 
 
 async def atsiskaitomieji_darbai(session, parser, metai, menesis, mmid):
+    url = "https://dienynas.tamo.lt/Darbai/Atsiskaitymai"
+    month = ""
     if mmid is not None:
-        soup = bs4.BeautifulSoup(
-            await open_url(session,
-                           f"https://dienynas.tamo.lt/Darbai/Atsiskaitymai?MoksloMetuMenesioId={mmid}"), parser)
+        month = f"?MoksloMetuMenesioId={mmid}"
     elif metai is not None and menesis is not None:
-        soup = bs4.BeautifulSoup(
-            await open_url(session,
-                           f"https://dienynas.tamo.lt/Darbai/Atsiskaitymai"
-                           # atrodo jie sita formule pakeicia kasmet wtf plz visi naudokit mmid
-                           f"?MoksloMetuMenesioId={(metai - 2014) * 12 + menesis + 5}"), parser)
-    else:
-        soup = bs4.BeautifulSoup(await open_url(session, "https://dienynas.tamo.lt/Darbai/Atsiskaitymai"), parser)
+        month = f"?MoksloMetuMenesioId={(metai - 2014) * 12 + menesis + 5}"
+    soap = await open_url(session, f"{url}{month}")
     data = []
-    for i in soup.find_all("tr")[1:]:
+    for i in soap.find_all("tr")[1:]:
         groups = REGEX[5].match(i.find("td").text.replace("\n", "").strip()).groups()
         for index, j in enumerate(i.find_all("td")[1:]):
             t = REGEX[6].findall(j.text.strip())
@@ -410,8 +417,7 @@ async def pastabos(session, parser):
 
 
 async def pusmeciai0(session, parser):
-    soup = bs4.BeautifulSoup(await open_url(session, "https://dienynas.tamo.lt/PeriodoVertinimas/MokinioVertinimai/0"),
-                             parser)
+    soup = await open_url(session, "https://dienynas.tamo.lt/PeriodoVertinimas/MokinioVertinimai/0")
     data = {}
     rows = soup.find("table", class_="c_main_table wrap_text c_block").find_all("tr")[2:]
     _, pazymiu, vidurkiu, pagr_isvestu, pap_isvestu = rows[-1].find_all("td")
@@ -455,15 +461,12 @@ async def pusmeciai0(session, parser):
 
 
 async def pusmeciai(session, parser, pusmecio_id):
+    url = "https://dienynas.tamo.lt/PeriodoVertinimas/MokinioVertinimai"
     if pusmecio_id == 0:
         return await pusmeciai0(session, parser)
-    if pusmecio_id is None:
-        soup = bs4.BeautifulSoup(
-            await open_url(session, "https://dienynas.tamo.lt/PeriodoVertinimas/MokinioVertinimai"), parser)
-    else:
-        soup = bs4.BeautifulSoup(
-            await open_url(session, f"https://dienynas.tamo.lt/PeriodoVertinimas/MokinioVertinimai/{pusmecio_id}"),
-            parser)
+    if pusmecio_id is not None:
+        url += f"/{pusmecio_id}"
+    soup = await open_url(session, url)
     data = dict()
     rows = soup.find(id="c_main").find("table").find_all("tr")[1:]
     _, pazymiu, vidurkiu, isvestu, *_ = rows[-1].find_all("td")
