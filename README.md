@@ -1,0 +1,118 @@
+# tamo_bot
+
+Telegram-бот для расписания уроков и домашних заданий с [tamo.lt](https://tamo.lt).
+
+## Возможности
+
+- Подписка/отписка с вводом логина и пароля
+- Расписание уроков на сегодня
+- Список домашних заданий в одном сообщении (обновляется автоматически)
+- Отметка заданий как выполненных через чекбоксы
+- Автоматическая проверка новых заданий каждые N минут
+
+---
+
+## Быстрый старт (Docker — рекомендуется)
+
+### Требования
+- Docker 24+
+- Docker Compose v2+
+
+### 1. Клонировать репозиторий
+```bash
+git clone <your-repo>
+cd tamo_bot
+```
+
+### 2. Первоначальная настройка
+```bash
+chmod +x deploy.sh
+./deploy.sh setup
+```
+Скрипт создаст `.env` и автоматически сгенерирует `FERNET_KEY`.
+
+### 3. Указать токен бота
+```bash
+nano .env  # или любой редактор
+# Вписать BOT_TOKEN=...
+```
+
+### 4. Запустить
+```bash
+./deploy.sh start
+```
+
+### Управление ботом
+```bash
+./deploy.sh logs      # логи в реальном времени
+./deploy.sh status    # статус + использование RAM/CPU
+./deploy.sh restart   # перезапустить без пересборки
+./deploy.sh update    # git pull + пересборка
+./deploy.sh backup    # бэкап базы данных → ./backups/
+./deploy.sh stop      # остановить
+```
+
+---
+
+## Запуск без Docker (разработка)
+
+```bash
+# 1. Создать виртуальное окружение
+python3 -m venv .venv && source .venv/bin/activate
+
+# 2. Установить зависимости
+pip install -r requirements.txt
+
+# 3. Установить TamoAPI
+git clone https://github.com/justinas2314/Tamo-API.git
+cp -r Tamo-API/TamoAPI ./TamoAPI
+
+# 4. Настроить .env
+cp .env.example .env
+# Заполнить BOT_TOKEN и FERNET_KEY
+
+# 5. Запустить
+python main.py
+```
+
+---
+
+## Структура проекта
+
+```
+tamo_bot/
+├── main.py                 # точка входа
+├── config.py               # настройки из .env
+├── requirements.txt
+├── Dockerfile
+├── docker-compose.yml
+├── deploy.sh               # скрипт управления на сервере
+├── .env.example
+├── db/
+│   ├── models.py           # инициализация SQLite
+│   └── queries.py          # CRUD
+├── handlers/
+│   ├── auth.py             # /start, /sub, /unsub (FSM)
+│   └── schedule.py         # расписание + чекбоксы
+├── tamo/
+│   └── session.py          # обёртка над TamoAPI.asyn
+└── scheduler/
+    └── checker.py          # фоновый polling
+```
+
+---
+
+## Что нужно доделать
+
+- [ ] Раскомментировать TODO-блоки в `tamo/session.py` после установки TamoAPI
+- [ ] Проверить формат данных `tvarkarastis` под свою школу
+- [ ] Настроить `CHECK_INTERVAL_MINUTES` в `.env`
+
+---
+
+## База данных
+
+SQLite-файл хранится в Docker volume `tamo_data` → `/app/data/tamo_bot.db`.  
+Данные **переживают** пересборку образа и перезапуск контейнера.
+
+Бэкап: `./deploy.sh backup` → сохраняется в `./backups/tamo_bot_TIMESTAMP.db`
