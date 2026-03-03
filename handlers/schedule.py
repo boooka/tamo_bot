@@ -35,7 +35,8 @@ def build_schedule_text(schedule: list[dict], tasks: list[dict]) -> str:
     lines = [f"📅 <b>Расписание на {today}</b>\n"]
 
     if schedule:
-        for i, lesson in enumerate(schedule, 1):
+        print(schedule[0])
+        for i, lesson in enumerate(schedule[0], 1):
             lines.append(f"{i}. <b>{lesson['subject']}</b> {lesson.get('time', '')}")
     else:
         lines.append("Уроков на сегодня не найдено.")
@@ -66,7 +67,7 @@ async def show_schedule(msg: Message, bot: Bot):
 
     wait_msg = await msg.answer("⏳ Загружаю расписание...")
 
-    client = TamoClient(user["tamo_user"], user["tamo_pass"])
+    client = TamoClient(user["tamo_user"], user["tamo_pass"], timeout=2)
     logged_in = await client.login()
 
     if not logged_in:

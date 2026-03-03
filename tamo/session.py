@@ -3,7 +3,7 @@ Wrapper around TamoAPI.asyn (https://github.com/justinas2314/Tamo-API).
 
 Install TamoAPI manually:
     git clone https://github.com/justinas2314/Tamo-API.git
-    cp -r Tamo-API/TamoAPI ./TamoAPI
+    mv Tamo-API/TamoAPI ./TamoAPI
 
 The wrapper handles:
 - async session creation
@@ -33,17 +33,18 @@ def _format_date(d: dict | None) -> str | None:
 
 
 class TamoClient:
-    def __init__(self, username: str, password: str):
+    def __init__(self, username: str, password: str, timeout: int = 0):
         self.username = username
         self.password = password
+        self.timeout = timeout
         self._session = None
 
     async def _get_session(self):
         # TODO: replace with actual TamoAPI import once library is installed:
-        # from TamoAPI.asyn import TamoSession
-        # self._session = TamoSession(self.username, self.password, timeout=2)
-        # await self._session.__aenter__()
-        raise NotImplementedError("Install TamoAPI and uncomment the import above")
+        from TamoAPI.asyn import TamoSession
+        self._session = TamoSession(self.username, self.password, check_incorrect_login=False, timeout=self.timeout)
+        self._session = await self._session.__aenter__()
+
 
     async def login(self) -> bool:
         """Returns True if login successful."""
@@ -68,17 +69,17 @@ class TamoClient:
         Shape: [{'subject': str, 'time': str, 'teacher': str}]
         """
         # TODO: implement after TamoAPI is installed
-        # raw = await self._session.tvarkarastis()
-        # today = date.today()
-        # return [
-        #     {
-        #         'subject': lesson.get('dalykas', ''),
-        #         'time': lesson.get('laikas', ''),
-        #         'teacher': lesson.get('mokytojas', ''),
-        #     }
-        #     for lesson in raw
-        #     if _format_date(lesson.get('data')) == str(today)
-        # ]
+        week_schedule = await self._session.tvarkarastis()
+        today = date.today()
+        print(week_schedule)
+        return [
+            [
+                {
+                'subject': lesson['dalykas'].split('\n')[0],
+                'time': lesson.get('laikas', ''),
+                'teacher': ' '.join(lesson['dalykas'].split(' ')[-2]),
+            } for lesson in day_schedule]
+            for day_schedule in week_schedule]
         raise NotImplementedError
 
     async def get_homework(self) -> list[dict]:
@@ -87,17 +88,17 @@ class TamoClient:
         Shape: [{'subject', 'text', 'due_date', 'tamo_hash'}]
         """
         # TODO: implement after TamoAPI is installed
-        # raw = await self._session.namu_darbai()
-        # tasks = []
-        # for item in raw:
-        #     subject = item.get('dalykas', '')
-        #     text = item.get('namu darbas', '')
-        #     due_date = _format_date(item.get('atlikimo data'))
-        #     tasks.append({
-        #         'subject': subject,
-        #         'text': text,
-        #         'due_date': due_date,
-        #         'tamo_hash': _make_hash(subject, text, due_date),
-        #     })
-        # return tasks
+        raw = await self._session.namu_darbai()
+        tasks = []
+        for item in raw:
+            subject = item.get('dalykas', '')
+            text = item.get('namu darbas', '')
+            due_date = _format_date(item.get('atlikimo data'))
+            tasks.append({
+                'subject': subject,
+                'text': text,
+                'due_date': due_date,
+                'tamo_hash': _make_hash(subject, text, due_date),
+            })
+        return tasks
         raise NotImplementedError

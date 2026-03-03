@@ -17,10 +17,14 @@ RUN pip install --upgrade pip && \
 # ── TamoAPI install ───────────────────────────────────────────────────────────
 # Clone unofficial tamo.lt scraper and place it inside the app
 RUN apt-get update && apt-get install -y --no-install-recommends git && \
-    git clone --depth=1 https://github.com/justinas2314/Tamo-API.git /tmp/TamoAPI && \
-    cp -r /tmp/TamoAPI/TamoAPI /app/TamoAPI && \
-    rm -rf /tmp/TamoAPI && \
-    apt-get purge -y git && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+    cd /tmp && \
+    git clone --depth=1 https://github.com/justinas2314/Tamo-API.git && \
+    mv Tamo-API/TamoAPI /app/ && \
+    ls -la && \
+    rm -rf /tmp/Tamo-API && \
+    cd /app 
+    # && \
+    # apt-get purge -y git && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 
 # ── runtime stage ─────────────────────────────────────────────────────────────
 FROM base AS runtime
