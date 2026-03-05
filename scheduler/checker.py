@@ -2,38 +2,95 @@
 Background job: polls tamo.lt for all active users every N minutes.
 Checks homework, grades, exams, messages — saves new to DB, pushes notifications.
 """
+
 import asyncio
 import logging
+from datetime import date
 
 from aiogram import Bot
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from aiogram.types import Message
 
-from config import CHECK_INTERVAL_MINUTES
 from db.queries import (
-    get_all_active_users, upsert_tasks, upsert_grades, upsert_exams,
-    upsert_tamo_messages, get_tasks, increment_messages_sent,
+    get_all_active_users,
+    get_message_id,
+    get_tasks_for_display,
+    increment_messages_sent,
+    save_message_id,
+    upsert_exams,
+    upsert_grades,
+    upsert_tamo_messages,
+    upsert_tasks,
 )
-from i18n import t, get_translator, DEEPL_LANG_MAP
+from handlers.keyboards import build_checklist_message
+from i18n import t, get_translator
 from tamo.session import TamoClient
-from handlers.schedule import refresh_schedule_message
+from utils.logging_decorators import log_remote_call
 
 logger = logging.getLogger(__name__)
 
 
-def _tr(text: str, lang: str) -> str:
-    return get_translator().translate(text, DEEPL_LANG_MAP.get(lang, "EN-GB"))
+async def _tr(text: str, lang: str) -> str:
+    return await get_translator().translate(text, lang)
 
 
-async def _notify_new_messages(bot: Bot, chat_id: int, new_msgs: list[dict], lang: str) -> None:
+@log_remote_call("telegram")
+async def send_message(bot: Bot, chat_id: int, text: str, **kwargs) -> Message | None:
+    try:
+        parse_mode = kwargs.pop("parse_mode", "HTML")
+        sent = await bot.send_message(chat_id, text, parse_mode=parse_mode, **kwargs)
+        await save_message_id(chat_id, sent.message_id)
+        await increment_messages_sent()
+        return sent
+    except Exception as e:
+        logger.error("Failed to send message to chat_id=%s: %s", chat_id, e)
+        return None
+
+
+async def _notify_new_messages(
+    bot: Bot, chat_id: int, new_msgs: list[dict], lang: str
+) -> None:
     for m in new_msgs:
-        sender = _tr(m["sender"], lang)
-        body = _tr(m["body"][:300], lang)
+        sender = await _tr(m.get("sender") or "", lang)
+        body = await _tr((m.get("body") or "")[:300], lang)
         text = t(lang, "new_message_notify", sender=sender, text=body)
-        try:
-            await bot.send_message(chat_id, text, parse_mode="HTML")
-            await increment_messages_sent()
-        except Exception as e:
-            logger.error("Failed to notify chat_id=%s: %s", chat_id, e)
+        await send_message(bot, chat_id, text)
+
+
+# ── Refresh schedule message (called by scheduler) ─────────────────────────────
+
+
+async def refresh_schedule_message(
+    bot: Bot, chat_id: int, schedule: list[list[dict]], tasks: list[dict], lang: str
+) -> None:
+    message_id = await get_message_id(chat_id)
+    if not message_id:
+        return
+    today = date.today().strftime("%d.%m.%Y")
+    lines = [t(lang, "schedule_title", date=today)]
+    day_lessons = schedule[0] if schedule else []
+    if day_lessons:
+        day_lessons = await get_translator().tr_list(
+            day_lessons, ["subject", "teacher"], lang, chat_id
+        )
+        for i, lesson in enumerate(day_lessons, 1):
+            subj = lesson.get("subject_translated") or lesson.get("subject", "")
+            lines.append(f"{i}. <b>{subj}</b> {lesson.get('time', '')}")
+    due_str = tasks[0].get("due_date") if tasks else None
+    tasks = await get_translator().tr_list(
+        tasks, ["subject", "text"], lang, chat_id
+    )
+    hw_text, keyboard = build_checklist_message(tasks, lang, due_str)
+    lines.append("\n" + hw_text)
+    try:
+        await bot.edit_message_text(
+            "\n".join(lines),
+            chat_id=chat_id,
+            message_id=message_id,
+            reply_markup=keyboard,
+            parse_mode="HTML",
+        )
+    except Exception:
+        pass
 
 
 async def check_user(bot: Bot, user: dict) -> None:
@@ -44,6 +101,7 @@ async def check_user(bot: Bot, user: dict) -> None:
     try:
         if not await client.login():
             logger.warning("Login failed for chat_id=%s", chat_id)
+            await client.close()
             return
 
         # --- Homework ---
@@ -82,9 +140,13 @@ async def check_user(bot: Bot, user: dict) -> None:
                 schedule = await client.get_todays_schedule()
             except NotImplementedError:
                 schedule = []
-            tasks = await get_tasks(chat_id)
+            tasks = await get_tasks_for_display(chat_id)
             await refresh_schedule_message(bot, chat_id, schedule, tasks, lang)
-            logger.info("Refreshed schedule for chat_id=%s (%d new tasks)", chat_id, len(new_tasks))
+            logger.info(
+                "Refreshed schedule for chat_id=%s (%d new tasks)",
+                chat_id,
+                len(new_tasks),
+            )
 
     except Exception as e:
         logger.error("Error checking user chat_id=%s: %s", chat_id, e)
@@ -93,23 +155,11 @@ async def check_user(bot: Bot, user: dict) -> None:
 
 
 async def check_all_users(bot: Bot) -> None:
-    users = await get_all_active_users()
+    all_users = await get_all_active_users()
+    users = [u for u in all_users if not u.get("silent")]
     if not users:
         return
     logger.info("Scheduler: checking %d users", len(users))
     for user in users:
         await check_user(bot, user)
         await asyncio.sleep(2)  # polite delay between users
-
-
-def setup_scheduler(bot: Bot) -> AsyncIOScheduler:
-    scheduler = AsyncIOScheduler()
-    scheduler.add_job(
-        check_all_users,
-        trigger="interval",
-        minutes=CHECK_INTERVAL_MINUTES,
-        kwargs={"bot": bot},
-        id="tamo_checker",
-        replace_existing=True,
-    )
-    return scheduler

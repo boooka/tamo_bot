@@ -1,20 +1,20 @@
 """
 Async wrapper around TamoAPI (https://github.com/justinas2314/Tamo-API).
 
-Install:
-    git clone https://github.com/justinas2314/Tamo-API.git
-    cp -r Tamo-API/TamoAPI ./TamoAPI
-
-All methods return normalized dicts. TODO blocks show exact mapping from
-TamoAPI raw output — uncomment after installing the library.
+All methods return normalized dicts. Логирование удалённых вызовов через декоратор.
 """
+
+import datetime
 import hashlib
 import logging
+
+from handlers.serializer import homework_from_tamo_raw
+from utils.logging_decorators import log_remote_call
 
 logger = logging.getLogger(__name__)
 
 
-def _hash(*parts) -> str:
+def _hash(*parts: str | int) -> str:
     return hashlib.md5("|".join(str(p) for p in parts).encode()).hexdigest()
 
 
@@ -37,10 +37,16 @@ class TamoClient:
     async def _get_session(self):
         # TODO: replace with actual TamoAPI import once library is installed:
         from TamoAPI.asyn import TamoSession
-        self._session = TamoSession(self.username, self.password, check_incorrect_login=False, timeout=self.timeout)
+
+        self._session = TamoSession(
+            self.username,
+            self.password,
+            check_incorrect_login=False,
+            timeout=self.timeout,
+        )
         self._session = await self._session.__aenter__()
 
-
+    @log_remote_call("tamo")
     async def login(self) -> bool:
         """Returns True if login successful."""
         try:
@@ -58,81 +64,128 @@ class TamoClient:
                 pass
             self._session = None
 
-    async def get_todays_schedule(self) -> list[dict]:
+    @log_remote_call("tamo")
+    async def get_todays_schedule(self) -> list[list[dict]]:
         """
-        Returns list of lessons for today.
-        Shape: [{'subject': str, 'time': str, 'teacher': str}]
+        Returns list of days, each day list of lessons.
+        Shape: [[{'subject', 'time', 'teacher'}, ...], ...]
         """
-        # TODO: 
-        week_schedule = await self._session.tvarkarastis()
-        return [
-            [
-                {
-                'subject': lesson['dalykas'].split('\n')[0],
-                'time': lesson.get('laikas', ''),
-                'teacher': ' '.join(lesson['dalykas'].split(' ')[-2]),
-            } for lesson in day_schedule]
-            for day_schedule in week_schedule]
-        raise NotImplementedError
+        try:
+            week_schedule = await self._session.tvarkarastis()
+            return [
+                [
+                    {
+                        "subject": (lesson.get("dalykas") or "").split("\n")[0],
+                        "time": lesson.get("laikas", ""),
+                        "teacher": " ".join(
+                            (lesson.get("dalykas") or "").split(" ")[-2:]
+                        )
+                        if lesson.get("dalykas")
+                        else "",
+                    }
+                    for lesson in day_schedule
+                ]
+                for day_schedule in (week_schedule or [])
+            ]
+        except Exception:
+            return []
 
+    @log_remote_call("tamo")
     async def get_homework(self) -> list[dict]:
         """Returns: [{'subject', 'text', 'due_date', 'tamo_hash'}]"""
-        # TODO:
-        raw = await self._session.namu_darbai()
+        try:
+            raw = await self._session.namu_darbai()
+            return homework_from_tamo_raw(raw if isinstance(raw, list) else [])
+        except Exception:
+            return []
+
+    @log_remote_call("tamo")
+    async def get_grades(self, metai: int | None = None, menuo: int | None = None) -> list[dict]:
+        """Returns: [{'subject', 'topic', 'grade', 'grade_date', 'description', 'teacher', 'tamo_hash'}]"""
+        raw = await self._session.dienynas(metai, menuo)
+        ivertinimai = raw.get("ivertinimai", []) if isinstance(raw, dict) else []
         result = []
-        for item in raw:
-            subj = item.get('dalykas', '')
-            text = item.get('namu darbas', '')
-            due  = _fmt_date(item.get('atlikimo data'))
-            result.append({'subject': subj, 'text': text, 'due_date': due, 'tamo_hash': _hash(subj, text, due)})
-        return result
-        
-    async def get_grades(self) -> list[dict]:
-        """Returns: [{'subject', 'grade', 'grade_date', 'description', 'tamo_hash'}]"""
-        # TODO:
-        raw = await self._session.dienynas()
-        result = []
-        for item in raw:
-            subj  = item.get('dalykas', '')
-            grade = str(item.get('pazymys', ''))
-            gdate = _fmt_date(item.get('data'))
-            desc  = item.get('komentaras', '')
-            result.append({'subject': subj, 'grade': grade, 'grade_date': gdate,
-                           'description': desc, 'tamo_hash': _hash(subj, grade, gdate)})
+        now = datetime.datetime.now()
+        for item in ivertinimai:
+            subj = item.get("dalykas", "")
+            grade = str(item.get("ivertinimas", item.get("pazymys", "")))
+            tipas = item.get("tipas", "")
+            taisymo = item.get("taisymo data") or {}
+            data = item.get("data") or {}
+            day = taisymo.get("d") or data.get("d")
+            month = taisymo.get("m")
+            year = now.year
+            if day is not None and month is not None:
+                gdate = f"{year}-{int(month):02d}-{int(day):02d}"
+            elif day is not None:
+                gdate = f"{now.year}-{now.month:02d}-{int(day):02d}"
+            else:
+                gdate = None
+            result.append(
+                {
+                    "subject": subj,
+                    "topic": item.get("tema"),
+                    "grade": grade,
+                    "grade_date": gdate,
+                    "description": tipas or item.get("komentaras", ""),
+                    "teacher": item.get("mokytojas"),
+                    "tamo_hash": _hash(subj, grade, gdate),
+                }
+            )
         return result
 
+    @log_remote_call("tamo")
     async def get_exams(self) -> list[dict]:
         """Returns: [{'subject', 'exam_date', 'description', 'tamo_hash'}]"""
         # TODO:
         raw = await self._session.atsiskaitomieji_darbai()
         result = []
         for item in raw:
-            subj  = item.get('dalykas', '')
-            edate = _fmt_date(item.get('data'))
-            desc  = item.get('tema', '')
-            result.append({'subject': subj, 'exam_date': edate, 'description': desc,
-                           'tamo_hash': _hash(subj, edate)})
+            subj = item.get("dalykas", "")
+            edate = _fmt_date(item.get("data"))
+            desc = item.get("tema", "")
+            result.append(
+                {
+                    "subject": subj,
+                    "exam_date": edate,
+                    "description": desc,
+                    "tamo_hash": _hash(subj, edate),
+                }
+            )
         return result
 
+    @log_remote_call("tamo")
     async def get_lessons(self) -> list[dict]:
         """Returns: [{'subject', 'time', 'topic'}]"""
         # TODO:
         raw = await self._session.pamokos()
         return [
-            {'subject': l.get('dalykas',''), 'time': l.get('laikas',''), 'topic': l.get('tema','')}
-            for l in raw
+            {
+                "subject": lesson.get("dalykas", ""),
+                "time": lesson.get("laikas", ""),
+                "topic": lesson.get("tema", ""),
+            }
+            for lesson in raw
         ]
 
+    @log_remote_call("tamo")
     async def get_messages(self) -> list[dict]:
         """Returns: [{'sender', 'subject', 'body', 'sent_at', 'tamo_hash'}]"""
         # TODO:
         raw = await self._session.pranesimai()
         result = []
         for item in raw:
-            sender  = item.get('siuntejas', '')
-            subject = item.get('tema', '')
-            body    = item.get('tekstas', '')
-            sent_at = _fmt_date(item.get('data'))
-            result.append({'sender': sender, 'subject': subject, 'body': body,
-                           'sent_at': sent_at, 'tamo_hash': _hash(sender, body, sent_at)})
+            sender = item.get("siuntejas", "")
+            subject = item.get("tema", "")
+            body = item.get("tekstas", "")
+            sent_at = _fmt_date(item.get("data"))
+            result.append(
+                {
+                    "sender": sender,
+                    "subject": subject,
+                    "body": body,
+                    "sent_at": sent_at,
+                    "tamo_hash": _hash(sender, body, sent_at),
+                }
+            )
         return result

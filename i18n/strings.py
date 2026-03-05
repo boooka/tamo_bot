@@ -30,6 +30,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "btn_language": "🌐 Язык",
         "btn_unsub": "❌ Отписаться",
         "btn_master": "⚙️ Управление",
+        "btn_homework_short": "📚 Домашка",
+        "btn_more": "Еще…",
+        "btn_reference": "📖 Справочно",
+        "btn_settings": "⚙️ Настройки",
+        "btn_silent": "🔇 Тишина",
+        "btn_wake": "🔔 Проснуться",
+        "btn_other_date": "📅 Другая дата",
+        "homework_for_date": "📚 Домашка на {date}",
+        "silent_on": "🔇 Тишина включена. Автообновления отключены.",
+        "silent_off": "🔔 Проснулись! Автообновления снова включены.",
+        "choose_date": "Выберите дату:",
+        "main_menu": "Главное меню",
         # Master submenu
         "btn_stats": "📊 Статистика",
         "btn_kick_user": "🚫 Отписать пользователя",
@@ -67,9 +79,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "best_user_result": "Больше всего выполненных заданий у <b>{user}</b> — {count} шт.",
         "best_user_none": "Пока никто не отметил выполненные задания.",
     },
-
     # ── Ukrainian ─────────────────────────────────────────────────────────────
-    "uk": {
+    "ua": {
         "welcome": "👋 Привіт! Я бот для шкільного порталу <b>tamo.lt</b>.\n\nНадішліть /sub щоб підписатись.",
         "already_subscribed": "Ви вже підписані! Використовуйте меню нижче.",
         "enter_login": "Введіть ваш логін від tamo.lt:",
@@ -90,6 +101,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "btn_language": "🌐 Мова",
         "btn_unsub": "❌ Відписатись",
         "btn_master": "⚙️ Управління",
+        "btn_homework_short": "📚 Домашка",
+        "btn_more": "Ще…",
+        "btn_reference": "📖 Довідково",
+        "btn_settings": "⚙️ Налаштування",
+        "btn_silent": "🔇 Тиша",
+        "btn_wake": "🔔 Прокинутись",
+        "btn_other_date": "📅 Інша дата",
+        "homework_for_date": "📚 Домашка на {date}",
+        "silent_on": "🔇 Тиша увімкнена. Автооновлення вимкнено.",
+        "silent_off": "🔔 Прокинулись! Автооновлення знову увімкнено.",
+        "choose_date": "Виберіть дату:",
+        "main_menu": "Головне меню",
         "btn_stats": "📊 Статистика",
         "btn_kick_user": "🚫 Відписати користувача",
         "btn_best_user": "🏆 Найкращий учень",
@@ -123,7 +146,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "best_user_result": "Найбільше виконаних завдань у <b>{user}</b> — {count} шт.",
         "best_user_none": "Поки ніхто не відмітив виконані завдання.",
     },
-
     # ── Lithuanian ────────────────────────────────────────────────────────────
     "lt": {
         "welcome": "👋 Sveiki! Aš esu botas skirtas mokyklos portalui <b>tamo.lt</b>.\n\nSiųskite /sub norėdami užsiprenumeruoti.",
@@ -146,6 +168,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "btn_language": "🌐 Kalba",
         "btn_unsub": "❌ Atsisakyti",
         "btn_master": "⚙️ Valdymas",
+        "btn_homework_short": "📚 Namų darbai",
+        "btn_more": "Dar…",
+        "btn_reference": "📖 Informacija",
+        "btn_settings": "⚙️ Nustatymai",
+        "btn_silent": "🔇 Tyla",
+        "btn_wake": "🔔 Pabusti",
+        "btn_other_date": "📅 Kita data",
+        "homework_for_date": "📚 Namų darbai {date}",
+        "silent_on": "🔇 Tyla įjungta. Auto atnaujinimai išjungti.",
+        "silent_off": "🔔 Pabudote! Auto atnaujinimai vėl įjungti.",
+        "choose_date": "Pasirinkite datą:",
+        "main_menu": "Pagrindinis meniu",
         "btn_stats": "📊 Statistika",
         "btn_kick_user": "🚫 Atsisakyti vartotojo",
         "btn_best_user": "🏆 Geriausias mokinys",
@@ -179,7 +213,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "best_user_result": "Daugiausia atliktų užduočių turi <b>{user}</b> — {count} vnt.",
         "best_user_none": "Kol kas niekas nepažymėjo atliktų užduočių.",
     },
-
     # ── English ───────────────────────────────────────────────────────────────
     "en": {
         "welcome": "👋 Hello! I'm a bot for the school portal <b>tamo.lt</b>.\n\nSend /sub to subscribe.",
@@ -202,6 +235,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "btn_language": "🌐 Language",
         "btn_unsub": "❌ Unsubscribe",
         "btn_master": "⚙️ Admin Panel",
+        "btn_homework_short": "📚 Homework",
+        "btn_more": "More…",
+        "btn_reference": "📖 Reference",
+        "btn_settings": "⚙️ Settings",
+        "btn_silent": "🔇 Silent",
+        "btn_wake": "🔔 Wake up",
+        "btn_other_date": "📅 Other date",
+        "homework_for_date": "📚 Homework for {date}",
+        "silent_on": "🔇 Silent mode on. Auto-updates disabled.",
+        "silent_off": "🔔 Wake up! Auto-updates enabled again.",
+        "choose_date": "Choose date:",
+        "main_menu": "Main menu",
         "btn_stats": "📊 Statistics",
         "btn_kick_user": "🚫 Remove user",
         "btn_best_user": "🏆 Top student",
@@ -237,20 +282,72 @@ STRINGS: dict[str, dict[str, str]] = {
     },
 }
 
-DEFAULT_LANG = "ru"
+DEFAULT_LANG = "ua"
 LANG_NAMES = {
-    "ua": "🇺🇦 Українська",
+    "uk": "🇺🇦 Українська",
     "lt": "🇱🇹 Lietuvių",
     "en": "🇬🇧 English",
     "ru": "🇷🇺 Русский",
 }
 # DeepL source/target codes for dynamic content translation
 DEEPL_LANG_MAP = {
-    "ua": "UA",
+    "uk": "UK",
+    "ua": "UK",
     "lt": "LT",
     "en": "EN",
     "ru": "RU",
 }
+
+# Emoji по предметам (подсказка в checklist). Один или два символа.
+# Сначала проверяем длинные/составные названия (2 символа), затем короткие.
+SUBJECT_EMOJI: dict[str, str] = {
+    # Двусимвольные (составные предметы)
+    "ukrainos literatūra": "🇺🇦📖",
+    "ukrainos literatura": "🇺🇦📖",
+    "украинская литература": "🇺🇦📖",
+    "українська література": "🇺🇦📖",
+    "braižyba": "📐🔺",
+    "braizyba": "📐🔺",
+    "начертательная геометрия": "📐🔺",
+    "descriptive geometry": "📐🔺",
+    "pasaulio istorija": "🌍📜",
+    "pasaulio istorijos": "🌍📜",
+    "мировая история": "🌍📜",
+    "world history": "🌍📜",
+    # Односимвольные
+    "matematika": "🔢",
+    "matematikos": "🔢",
+    "lietuvių": "📖",
+    "lietuviu": "📖",
+    "anglų": "🌐",
+    "anglu": "🌐",
+    "istorija": "📜",
+    "geografija": "🌍",
+    "fizika": "⚛️",
+    "chemija": "🧪",
+    "biologija": "🌿",
+    "technologijos": "🔧",
+    "informatica": "💻",
+    "informatika": "💻",
+    "muzika": "🎵",
+    "menas": "🎨",
+    "kūno": "🏃",
+    "kuno": "🏃",
+}
+DEFAULT_SUBJECT_EMOJI = "📌"
+
+
+def get_subject_emoji(subject: str) -> str:
+    if not subject:
+        return DEFAULT_SUBJECT_EMOJI
+    key = subject.strip().lower()
+    if key in SUBJECT_EMOJI:
+        return SUBJECT_EMOJI[key]
+    # Сначала длинные ключи (составные названия), потом по вхождению
+    for k in sorted(SUBJECT_EMOJI.keys(), key=len, reverse=True):
+        if len(k) > 4 and k in key:
+            return SUBJECT_EMOJI[k]
+    return DEFAULT_SUBJECT_EMOJI
 
 
 def t(lang: str, key: str, **kwargs) -> str:

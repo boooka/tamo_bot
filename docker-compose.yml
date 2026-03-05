@@ -10,7 +10,7 @@ services:
     env_file:
       - .env
     volumes:
-      - tamo_data:/app/data
+      - ./data:/app/data
     environment:
       - DB_PATH=/app/data/tamo_bot.db
     deploy:
@@ -23,7 +23,4 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-
-volumes:
-  tamo_data:
-    driver: local
+  

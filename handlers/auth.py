@@ -1,14 +1,28 @@
 """
 Auth handlers: /start, /sub, /unsub, language selection.
 """
+
 from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove
+from aiogram.types import (
+    Message,
+    ReplyKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardRemove,
+)
 
 from config import MASTER_USER
-from db.queries import add_user, remove_user, get_user, clear_tasks, delete_message_id, set_user_lang
+from db.queries import (
+    add_user,
+    remove_user,
+    get_user,
+    clear_tasks,
+    delete_message_id,
+    set_user_lang,
+    set_user_silent,
+)
 from i18n import t, LANG_NAMES, DEFAULT_LANG
 from tamo.session import TamoClient
 
@@ -21,15 +35,58 @@ class AuthStates(StatesGroup):
 
 
 def main_menu(lang: str, tamo_user: str = "") -> ReplyKeyboardMarkup:
+    """Главное меню: Домашка, Еще…"""
     is_master = tamo_user == MASTER_USER
     rows = [
-        [KeyboardButton(text=t(lang, "btn_schedule")), KeyboardButton(text=t(lang, "btn_homework"))],
-        [KeyboardButton(text=t(lang, "btn_diary")), KeyboardButton(text=t(lang, "btn_exams"))],
-        [KeyboardButton(text=t(lang, "btn_lessons")), KeyboardButton(text=t(lang, "btn_messages"))],
-        [KeyboardButton(text=t(lang, "btn_language")), KeyboardButton(text=t(lang, "btn_unsub"))],
+        [KeyboardButton(text=t(lang, "btn_homework_short"))],
+        [KeyboardButton(text=t(lang, "btn_more"))],
     ]
     if is_master:
         rows.append([KeyboardButton(text=t(lang, "btn_master"))])
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+
+def more_menu(lang: str) -> ReplyKeyboardMarkup:
+    """Еще…: Дневник, Сообщения, Справочно, Настройки"""
+    rows = [
+        [
+            KeyboardButton(text=t(lang, "btn_diary")),
+            KeyboardButton(text=t(lang, "btn_messages")),
+        ],
+        [
+            KeyboardButton(text=t(lang, "btn_reference")),
+            KeyboardButton(text=t(lang, "btn_settings")),
+        ],
+        [KeyboardButton(text=t(lang, "btn_back"))],
+    ]
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+
+def reference_menu(lang: str) -> ReplyKeyboardMarkup:
+    """Справочно: Расписание, Уроки, Контрольные"""
+    rows = [
+        [
+            KeyboardButton(text=t(lang, "btn_schedule")),
+            KeyboardButton(text=t(lang, "btn_lessons")),
+            KeyboardButton(text=t(lang, "btn_exams")),
+        ],
+        [KeyboardButton(text=t(lang, "btn_back"))],
+    ]
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+
+def settings_menu(lang: str, silent: bool) -> ReplyKeyboardMarkup:
+    """Настройки: Язык, Отписаться, Тишина/Проснуться, Другая дата"""
+    silent_btn = t(lang, "btn_wake") if silent else t(lang, "btn_silent")
+    rows = [
+        [
+            KeyboardButton(text=t(lang, "btn_language")),
+            KeyboardButton(text=t(lang, "btn_unsub")),
+        ],
+        [KeyboardButton(text=silent_btn)],
+        [KeyboardButton(text=t(lang, "btn_other_date"))],
+        [KeyboardButton(text=t(lang, "btn_back"))],
+    ]
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
@@ -40,25 +97,31 @@ def lang_menu() -> ReplyKeyboardMarkup:
 
 # ── /start ─────────────────────────────────────────────────────────────────────
 
+
 @router.message(Command("start"))
 async def cmd_start(msg: Message, state: FSMContext):
     await state.clear()
     user = await get_user(msg.chat.id)
     if user:
-        await msg.answer(t(user["lang"], "already_subscribed"),
-                         reply_markup=main_menu(user["lang"], user["tamo_user"]))
+        await msg.answer(
+            t(user["lang"], "already_subscribed"),
+            reply_markup=main_menu(user["lang"], user["tamo_user"]),
+        )
     else:
         await msg.answer(t(DEFAULT_LANG, "welcome"), parse_mode="HTML")
 
 
 # ── Subscribe ──────────────────────────────────────────────────────────────────
 
+
 @router.message(Command("sub"))
 async def cmd_sub(msg: Message, state: FSMContext):
     user = await get_user(msg.chat.id)
     if user:
-        await msg.answer(t(user["lang"], "already_subscribed"),
-                         reply_markup=main_menu(user["lang"], user["tamo_user"]))
+        await msg.answer(
+            t(user["lang"], "already_subscribed"),
+            reply_markup=main_menu(user["lang"], user["tamo_user"]),
+        )
         return
     await msg.answer(t(DEFAULT_LANG, "enter_login"), reply_markup=ReplyKeyboardRemove())
     await state.set_state(AuthStates.awaiting_username)
@@ -86,7 +149,6 @@ async def got_password(msg: Message, state: FSMContext):
     client = TamoClient(username, password)
     ok = await client.login()
     await client.close()
-
     if not ok:
         await msg.answer(t(DEFAULT_LANG, "auth_fail"))
         await state.clear()
@@ -94,11 +156,13 @@ async def got_password(msg: Message, state: FSMContext):
 
     await add_user(msg.chat.id, username, password, DEFAULT_LANG)
     await state.clear()
-    await msg.answer(t(DEFAULT_LANG, "auth_ok"),
-                     reply_markup=main_menu(DEFAULT_LANG, username))
+    await msg.answer(
+        t(DEFAULT_LANG, "auth_ok"), reply_markup=main_menu(DEFAULT_LANG, username)
+    )
 
 
 # ── Unsubscribe ────────────────────────────────────────────────────────────────
+
 
 @router.message(Command("unsub"))
 async def cmd_unsub_command(msg: Message, state: FSMContext):
@@ -109,7 +173,10 @@ async def _do_unsub(msg: Message, state: FSMContext):
     await state.clear()
     user = await get_user(msg.chat.id)
     if not user:
-        await msg.answer(t(DEFAULT_LANG, "already_not_subscribed"), reply_markup=ReplyKeyboardRemove())
+        await msg.answer(
+            t(DEFAULT_LANG, "already_not_subscribed"),
+            reply_markup=ReplyKeyboardRemove(),
+        )
         return
     lang = user["lang"]
     await remove_user(msg.chat.id)
@@ -119,6 +186,7 @@ async def _do_unsub(msg: Message, state: FSMContext):
 
 
 # ── Language selection ─────────────────────────────────────────────────────────
+
 
 @router.message(F.text.in_({t(lang, "btn_language") for lang in LANG_NAMES}))
 async def show_language_menu(msg: Message):
@@ -139,12 +207,91 @@ async def set_language(msg: Message):
         return
     await set_user_lang(msg.chat.id, lang_code)
     user["lang"] = lang_code
-    await msg.answer(t(lang_code, "language_set"),
-                     reply_markup=main_menu(lang_code, user["tamo_user"]))
+    await msg.answer(
+        t(lang_code, "language_set"),
+        reply_markup=main_menu(lang_code, user["tamo_user"]),
+    )
 
 
 # ── Unsub button (language-aware) ──────────────────────────────────────────────
 
+
 @router.message(F.text.in_({t(lang, "btn_unsub") for lang in LANG_NAMES}))
 async def btn_unsub(msg: Message, state: FSMContext):
     await _do_unsub(msg, state)
+
+
+# ── Подменю: Еще…, Справочно, Настройки, Назад ──────────────────────────────────
+
+
+@router.message(F.text.in_({t(lang, "btn_more") for lang in LANG_NAMES}))
+async def btn_more(msg: Message):
+    user = await get_user(msg.chat.id)
+    if not user:
+        await msg.answer(t(DEFAULT_LANG, "not_subscribed"))
+        return
+    await msg.answer(t(user["lang"], "btn_more"), reply_markup=more_menu(user["lang"]))
+
+
+@router.message(F.text.in_({t(lang, "btn_reference") for lang in LANG_NAMES}))
+async def btn_reference(msg: Message):
+    user = await get_user(msg.chat.id)
+    if not user:
+        await msg.answer(t(DEFAULT_LANG, "not_subscribed"))
+        return
+    await msg.answer(
+        t(user["lang"], "btn_reference"),
+        reply_markup=reference_menu(user["lang"]),
+    )
+
+
+@router.message(F.text.in_({t(lang, "btn_settings") for lang in LANG_NAMES}))
+async def btn_settings(msg: Message):
+    user = await get_user(msg.chat.id)
+    if not user:
+        await msg.answer(t(DEFAULT_LANG, "not_subscribed"))
+        return
+    silent = bool(user.get("silent", 0))
+    await msg.answer(
+        t(user["lang"], "btn_settings"),
+        reply_markup=settings_menu(user["lang"], silent),
+    )
+
+
+@router.message(F.text.in_({t(lang, "btn_back") for lang in LANG_NAMES}))
+async def btn_back(msg: Message):
+    user = await get_user(msg.chat.id)
+    if not user:
+        await msg.answer(t(DEFAULT_LANG, "not_subscribed"))
+        return
+    await msg.answer(
+        t(user["lang"], "main_menu"),
+        reply_markup=main_menu(user["lang"], user["tamo_user"]),
+    )
+
+
+@router.message(F.text.in_({t(lang, "btn_silent") for lang in LANG_NAMES}))
+async def btn_silent(msg: Message):
+    user = await get_user(msg.chat.id)
+    if not user:
+        return
+    await set_user_silent(msg.chat.id, True)
+    await msg.answer(
+        t(user["lang"], "silent_on"),
+        reply_markup=settings_menu(user["lang"], silent=True),
+    )
+
+
+@router.message(F.text.in_({t(lang, "btn_wake") for lang in LANG_NAMES}))
+async def btn_wake(msg: Message):
+    user = await get_user(msg.chat.id)
+    if not user:
+        return
+    await set_user_silent(msg.chat.id, False)
+    await msg.answer(
+        t(user["lang"], "silent_off"),
+        reply_markup=settings_menu(user["lang"], silent=False),
+    )
+
+
+# «Другая дата» обрабатывается в schedule (календарь + домашка на дату)

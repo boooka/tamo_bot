@@ -1,9 +1,11 @@
-aiogram==3.13.0
+aiogram[i18n]==3.26.0
+sqlalchemy[asyncio]==2.0.36
 aiosqlite==0.20.0
 apscheduler==3.10.4
 cryptography==43.0.1
 beautifulsoup4==4.12.3
 aiohttp==3.10.5
 python-dotenv==1.0.1
-deepl==1.18.0
-requests==2.32.3
+deepl==1.28.0
+alembic==1.13.0
+pydantic==2.10.6

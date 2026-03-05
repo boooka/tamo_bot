@@ -9,7 +9,11 @@ FERNET_KEY: str = os.getenv("FERNET_KEY", "")
 CHECK_INTERVAL_MINUTES: int = int(os.getenv("CHECK_INTERVAL_MINUTES", "5"))
 DB_PATH: str = os.getenv("DB_PATH", "data/tamo_bot.db")
 DEEPL_API_KEY: str = os.getenv("DEEPL_API_KEY", "")
+DEEPL_OPTIONS: dict = {"formality": "prefer_more", "tag_handling": "html"}
 MASTER_USER: str = os.getenv("MASTER_USER", "")
+BUSINESS_CONNECTION_ID: str = os.getenv("BUSINESS_CONNECTION_ID", "")  # для send_checklist (опционально)
+SQLALCHEMY_URL: str = os.getenv("SQLALCHEMY_URL", f"sqlite+aiosqlite:///{DB_PATH}")
+TAMO_CONTENT_LANG = "lt"
 
 if not BOT_TOKEN:
     raise ValueError("BOT_TOKEN is not set in .env")

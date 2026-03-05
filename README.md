@@ -88,19 +88,50 @@ tamo_bot/
 ├── docker-compose.yml
 ├── deploy.sh               # скрипт управления на сервере
 ├── .env.example
+├── docs/
+│   ├── ARCHITECTURE.md     # архитектура, переводчик, логирование, сериализаторы
+│   └── DEPLOY.md           # проверки перед деплоем и запуск
 ├── db/
-│   ├── models.py           # инициализация SQLite
-│   └── queries.py          # CRUD
+│   ├── models.py           # SQLite, модели (User, Task, Dictionary, …)
+│   └── queries.py         # CRUD и работа с БД
 ├── handlers/
-│   ├── auth.py             # /start, /sub, /unsub (FSM)
-│   └── schedule.py         # расписание + чекбоксы
+│   ├── auth.py            # /start, /sub, /unsub (FSM)
+│   ├── keyboards.py       # общие клавиатуры (homework_keyboard)
+│   ├── schedule.py        # расписание, домашка, дневник, экзамены, уроки, сообщения
+│   └── serializer.py     # Pydantic-модели и homework_from_tamo_raw()
+├── i18n/
+│   ├── strings.py         # статические строки UI и коды языков
+│   └── translator.py      # перевод: БД dictionary → DeepL, батч, сохранение в БД
 ├── tamo/
-│   └── session.py          # обёртка над TamoAPI.asyn
-└── scheduler/
-    └── checker.py          # фоновый polling
+│   └── session.py         # обёртка над TamoAPI.asyn (логирование вызовов)
+├── scheduler/
+│   └── checker.py         # фоновый polling и уведомления
+├── utils/
+│   └── logging_decorators.py  # декоратор log_remote_call для Telegram/Tamo/DeepL
+└── tests/
+    ├── test_serializer.py
+    ├── test_translator.py
+    └── test_logging_decorators.py
 ```
 
 ---
+
+## Перевод и кэш (dictionary)
+
+- Перевод динамического контента (предметы, тексты заданий, сообщения): сначала поиск в таблице `dictionary`, при отсутствии — запрос к DeepL, результат сохраняется в БД.
+- Для списков (расписание, домашка) значения полей собираются в один батч, один запрос к DeepL, затем каждый перевод пишется в `dictionary` и подставляется в ответ.
+
+Подробнее: `docs/ARCHITECTURE.md`.
+
+## Проверки и тесты
+
+```bash
+ruff check . --exclude TamoAPI
+ruff format . --exclude TamoAPI
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+
+Чек-лист перед деплоем: `docs/DEPLOY.md`.
 
 ## Что нужно доделать
 

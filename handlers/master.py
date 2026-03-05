@@ -6,6 +6,7 @@ Features:
 - Remove user by login
 - Best student (most completed tasks)
 """
+
 from aiogram import Router, F
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -13,7 +14,10 @@ from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
 
 from config import MASTER_USER
 from db.queries import (
-    get_user, get_bot_stats, remove_user_by_login, get_best_user,
+    get_user,
+    get_bot_stats,
+    remove_user_by_login,
+    get_best_user,
 )
 from i18n import t, LANG_NAMES
 from handlers.auth import main_menu
@@ -43,16 +47,20 @@ def master_submenu(lang: str) -> ReplyKeyboardMarkup:
 
 # ── Open master panel ──────────────────────────────────────────────────────────
 
+
 @router.message(F.text.in_({t(lang, "btn_master") for lang in LANG_NAMES}))
 async def open_master_panel(msg: Message):
     user = await get_user(msg.chat.id)
     if not user or not _is_master(user):
         return  # silently ignore — button shouldn't appear for non-masters
     lang = user["lang"]
-    await msg.answer("⚙️ <b>Admin Panel</b>", reply_markup=master_submenu(lang), parse_mode="HTML")
+    await msg.answer(
+        "⚙️ <b>Admin Panel</b>", reply_markup=master_submenu(lang), parse_mode="HTML"
+    )
 
 
 # ── Back ───────────────────────────────────────────────────────────────────────
+
 
 @router.message(F.text.in_({t(lang, "btn_back") for lang in LANG_NAMES}))
 async def go_back(msg: Message, state: FSMContext):
@@ -61,10 +69,11 @@ async def go_back(msg: Message, state: FSMContext):
     if not user:
         return
     lang = user["lang"]
-    await msg.answer("✅", reply_markup=main_menu(lang, user["tamo_user"]))
+    await msg.answer(t(lang, "main_menu"), reply_markup=main_menu(lang, user["tamo_user"]))
 
 
 # ── Statistics ─────────────────────────────────────────────────────────────────
+
 
 @router.message(F.text.in_({t(lang, "btn_stats") for lang in LANG_NAMES}))
 async def show_stats(msg: Message):
@@ -84,6 +93,7 @@ async def show_stats(msg: Message):
 
 
 # ── Remove user ────────────────────────────────────────────────────────────────
+
 
 @router.message(F.text.in_({t(lang, "btn_kick_user") for lang in LANG_NAMES}))
 async def ask_kick_username(msg: Message, state: FSMContext):
@@ -108,10 +118,13 @@ async def do_kick_user(msg: Message, state: FSMContext):
     if success:
         await msg.answer(t(lang, "user_kicked", user=target_login), parse_mode="HTML")
     else:
-        await msg.answer(t(lang, "user_not_found", user=target_login), parse_mode="HTML")
+        await msg.answer(
+            t(lang, "user_not_found", user=target_login), parse_mode="HTML"
+        )
 
 
 # ── Best student ───────────────────────────────────────────────────────────────
+
 
 @router.message(F.text.in_({t(lang, "btn_best_user") for lang in LANG_NAMES}))
 async def show_best_user(msg: Message):
@@ -122,7 +135,14 @@ async def show_best_user(msg: Message):
     best = await get_best_user()
     lines = [t(lang, "best_user_title"), ""]
     if best:
-        lines.append(t(lang, "best_user_result", user=best["tamo_user"], count=best["done_count"]))
+        lines.append(
+            t(
+                lang,
+                "best_user_result",
+                user=best["tamo_user"],
+                count=best["done_count"],
+            )
+        )
     else:
         lines.append(t(lang, "best_user_none"))
     await msg.answer("\n".join(lines), parse_mode="HTML")

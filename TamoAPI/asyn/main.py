@@ -10,13 +10,12 @@ class TamoSession:
     kažkas nesigauna galima bandyti per naują prisijungti su nauju TamoSession()
     """
     @classmethod
-    async def create(cls, username: str, password: str, *, parser: str = "html.parser",
-                     check_incorrect_login: bool = True, timeout: float = 0):
-        tamo_session = TamoSession()
-        tamo_session._parser = parser
+    async def create(cls, username: str, password: str, *, check_incorrect_login: bool = True, timeout: float = 0):
+        tamo_session = cls()
+        tamo_session._parser = "html.parser"
         tamo_session.timeout = timeout or 0
         tamo_session.session = aiohttp.ClientSession()
-        await scraper.log_in(tamo_session.session, parser, username, password, check_incorrect_login)
+        await scraper.log_in(tamo_session.session, username, password, check_incorrect_login)
         return tamo_session
 
     def __init__(self, *args, **kwargs):

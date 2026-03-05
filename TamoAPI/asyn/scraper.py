@@ -17,13 +17,11 @@ REGEX = list(map(re.compile,
                      "(....)-(..)-(..)T(..):(..):(..)"
                  ]))
 
-parser = "html.parser"
-
 async def open_url(session, url, *args, **kwargs):
     async with session.get(url, *args, **kwargs) as r:
         assert r.status == 200
         html = await r.text()
-    parser = kwargs.get("parser", parser) or parser
+    parser = kwargs.get("parser", "html.parser")
     soup = bs4.BeautifulSoup(html, parser)
     logger.debug(f"--------------------------------\n"
                  f"GET: {url}\n{soup.text}")
@@ -34,7 +32,7 @@ async def post_req(session, url, *args, **kwargs):
     async with session.post(url, *args, **kwargs) as r:
         assert r.status == 200
         html = await r.text()
-    parser = kwargs.get("parser", parser) or parser
+    parser = kwargs.get("parser", "html.parser")
     soup = bs4.BeautifulSoup(html, parser)
     logger.debug(f"--------------------------------\n"
                  f"POST: {url}\n{soup.text}")
@@ -336,7 +334,7 @@ async def namu_darbai(session, parser, nuo_data, iki_data, dalyko_id, metodas):
             "DataIki": iki_data,
             "DalykoId": str(dalyko_id)
         }
-
+    
     soup = await func(session, url, data=data)
     data = []
     soup = soup.find("div", class_="namu_darbai_content")
