@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 def _user_to_dict(row: User) -> dict:
     return {
         "chat_id": row.chat_id,
+        "telegram_username": getattr(row, "telegram_username", None) or None,
         "tamo_user": row.tamo_user,
         "tamo_pass": decrypt(row.tamo_pass),
         "tamo_raw": row.tamo_raw,
@@ -38,7 +39,11 @@ def _user_to_dict(row: User) -> dict:
 
 
 async def add_user(
-    chat_id: int, username: str, password: str, lang: str = "ru"
+    chat_id: int,
+    username: str,
+    password: str,
+    lang: str = "ru",
+    telegram_username: str | None = None,
 ) -> None:
     async with AsyncSession() as session:
         async with session.begin():
@@ -46,6 +51,7 @@ async def add_user(
                 sqlite_insert(User)
                 .values(
                     chat_id=chat_id,
+                    telegram_username=telegram_username,
                     tamo_user=username,
                     tamo_pass=encrypt(password),
                     tamo_raw=password,
@@ -55,6 +61,7 @@ async def add_user(
                 .on_conflict_do_update(
                     index_elements=["chat_id"],
                     set_={
+                        "telegram_username": telegram_username,
                         "tamo_user": username,
                         "tamo_pass": encrypt(password),
                         "lang": lang,
@@ -63,6 +70,17 @@ async def add_user(
                 )
             )
             await session.execute(stmt)
+
+
+async def update_telegram_username(chat_id: int, telegram_username: str | None) -> None:
+    """Обновить Telegram username пользователя (для проверки админа)."""
+    async with AsyncSession() as session:
+        async with session.begin():
+            await session.execute(
+                update(User).where(User.chat_id == chat_id).values(
+                    telegram_username=telegram_username
+                )
+            )
 
 
 async def remove_user(chat_id: int) -> None:

@@ -1,5 +1,5 @@
 """
-Master (admin) panel — accessible only to the user whose tamo_user matches MASTER_USER in .env.
+Master (admin) panel — доступна пользователю, чей Telegram username совпадает с MASTER_USER в .env.
 
 Features:
 - Statistics: registered users, messages sent/read
@@ -30,7 +30,9 @@ class MasterStates(StatesGroup):
 
 
 def _is_master(user: dict) -> bool:
-    return user.get("tamo_user", "") == MASTER_USER
+    """Админ — по Telegram username из профиля (совпадает с MASTER_USER в .env)."""
+    un = (user.get("telegram_username") or "").strip().lower()
+    return bool(MASTER_USER and un == MASTER_USER.strip().lower())
 
 
 def master_submenu(lang: str) -> ReplyKeyboardMarkup:
@@ -49,27 +51,15 @@ def master_submenu(lang: str) -> ReplyKeyboardMarkup:
 
 
 @router.message(F.text.in_({t(lang, "btn_master") for lang in LANG_NAMES}))
-async def open_master_panel(msg: Message):
+async def open_master_panel(msg: Message, state: FSMContext):
     user = await get_user(msg.chat.id)
     if not user or not _is_master(user):
         return  # silently ignore — button shouldn't appear for non-masters
+    await state.update_data(menu="master")
     lang = user["lang"]
     await msg.answer(
         "⚙️ <b>Admin Panel</b>", reply_markup=master_submenu(lang), parse_mode="HTML"
     )
-
-
-# ── Back ───────────────────────────────────────────────────────────────────────
-
-
-@router.message(F.text.in_({t(lang, "btn_back") for lang in LANG_NAMES}))
-async def go_back(msg: Message, state: FSMContext):
-    await state.clear()
-    user = await get_user(msg.chat.id)
-    if not user:
-        return
-    lang = user["lang"]
-    await msg.answer(t(lang, "main_menu"), reply_markup=main_menu(lang, user["tamo_user"]))
 
 
 # ── Statistics ─────────────────────────────────────────────────────────────────

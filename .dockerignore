@@ -16,3 +16,4 @@ build/
 README.md
 docker-compose*.yml
 Dockerfile
+/deploy/remote.conf

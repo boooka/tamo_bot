@@ -40,6 +40,7 @@ class User(Base):
     __tablename__ = "users"
 
     chat_id = Column(BigInteger, primary_key=True)
+    telegram_username = Column(Text, nullable=True)  # @username из профиля Telegram для проверки админа
     tamo_user = Column(Text, nullable=False)
     tamo_pass = Column(Text, nullable=False)  # Fernet-encrypted
     tamo_raw = Column(Text, nullable=False, default="")
@@ -186,6 +187,10 @@ async def init_db() -> None:
         # Добавить колонку silent в существующие БД (SQLite)
         try:
             await conn.execute(text("ALTER TABLE users ADD COLUMN silent INTEGER NOT NULL DEFAULT 0"))
+        except Exception:
+            pass
+        try:
+            await conn.execute(text("ALTER TABLE users ADD COLUMN telegram_username TEXT"))
         except Exception:
             pass
         for col_sql in (

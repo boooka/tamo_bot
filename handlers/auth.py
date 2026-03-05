@@ -18,6 +18,7 @@ from db.queries import (
     add_user,
     remove_user,
     get_user,
+    update_telegram_username,
     clear_tasks,
     delete_message_id,
     set_user_lang,
@@ -34,11 +35,18 @@ class AuthStates(StatesGroup):
     awaiting_password = State()
 
 
-def main_menu(lang: str, tamo_user: str = "") -> ReplyKeyboardMarkup:
-    """Главное меню: Домашка, Еще…"""
-    is_master = tamo_user == MASTER_USER
+def main_menu(lang: str, telegram_username: str | None = None) -> ReplyKeyboardMarkup:
+    """Главное меню: Домашка, Еще…; кнопка админки — если telegram_username совпадает с MASTER_USER."""
+    is_master = (
+        bool(MASTER_USER)
+        and bool(telegram_username)
+        and str(telegram_username).strip().lower() == str(MASTER_USER).strip().lower()
+    )
     rows = [
-        [KeyboardButton(text=t(lang, "btn_homework_short"))],
+        [
+            KeyboardButton(text=t(lang, "btn_homework_short")),
+            KeyboardButton(text=t(lang, "btn_schedule")),
+        ],
         [KeyboardButton(text=t(lang, "btn_more"))],
     ]
     if is_master:
@@ -66,7 +74,6 @@ def reference_menu(lang: str) -> ReplyKeyboardMarkup:
     """Справочно: Расписание, Уроки, Контрольные"""
     rows = [
         [
-            KeyboardButton(text=t(lang, "btn_schedule")),
             KeyboardButton(text=t(lang, "btn_lessons")),
             KeyboardButton(text=t(lang, "btn_exams")),
         ],
@@ -90,6 +97,15 @@ def settings_menu(lang: str, silent: bool) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
+def unsubscribed_menu(lang: str) -> ReplyKeyboardMarkup:
+    """Меню после отписки: только Язык и Подписаться."""
+    rows = [
+        [KeyboardButton(text=t(lang, "btn_language"))],
+        [KeyboardButton(text=t(lang, "btn_subscribe"))],
+    ]
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+
 def lang_menu() -> ReplyKeyboardMarkup:
     buttons = [[KeyboardButton(text=name)] for name in LANG_NAMES.values()]
     return ReplyKeyboardMarkup(keyboard=buttons, resize_keyboard=True)
@@ -103,12 +119,18 @@ async def cmd_start(msg: Message, state: FSMContext):
     await state.clear()
     user = await get_user(msg.chat.id)
     if user:
+        await state.update_data(menu="main")
         await msg.answer(
             t(user["lang"], "already_subscribed"),
-            reply_markup=main_menu(user["lang"], user["tamo_user"]),
+            reply_markup=main_menu(user["lang"], user.get("telegram_username")),
         )
     else:
-        await msg.answer(t(DEFAULT_LANG, "welcome"), parse_mode="HTML")
+        # Не подписан: показываем приветствие и минимальное меню (Язык / Подписаться)
+        await msg.answer(
+            t(DEFAULT_LANG, "welcome"),
+            parse_mode="HTML",
+            reply_markup=unsubscribed_menu(DEFAULT_LANG),
+        )
 
 
 # ── Subscribe ──────────────────────────────────────────────────────────────────
@@ -118,9 +140,13 @@ async def cmd_start(msg: Message, state: FSMContext):
 async def cmd_sub(msg: Message, state: FSMContext):
     user = await get_user(msg.chat.id)
     if user:
+        telegram_username = (msg.from_user and getattr(msg.from_user, "username", None)) or None
+        await update_telegram_username(msg.chat.id, telegram_username)
+        user["telegram_username"] = telegram_username
+        await state.update_data(menu="main")
         await msg.answer(
             t(user["lang"], "already_subscribed"),
-            reply_markup=main_menu(user["lang"], user["tamo_user"]),
+            reply_markup=main_menu(user["lang"], user.get("telegram_username")),
         )
         return
     await msg.answer(t(DEFAULT_LANG, "enter_login"), reply_markup=ReplyKeyboardRemove())
@@ -154,10 +180,15 @@ async def got_password(msg: Message, state: FSMContext):
         await state.clear()
         return
 
-    await add_user(msg.chat.id, username, password, DEFAULT_LANG)
+    telegram_username = (msg.from_user and getattr(msg.from_user, "username", None)) or None
+    await add_user(
+        msg.chat.id, username, password, DEFAULT_LANG, telegram_username=telegram_username
+    )
     await state.clear()
+    await state.update_data(menu="main")
     await msg.answer(
-        t(DEFAULT_LANG, "auth_ok"), reply_markup=main_menu(DEFAULT_LANG, username)
+        t(DEFAULT_LANG, "auth_ok"),
+        reply_markup=main_menu(DEFAULT_LANG, telegram_username),
     )
 
 
@@ -175,14 +206,14 @@ async def _do_unsub(msg: Message, state: FSMContext):
     if not user:
         await msg.answer(
             t(DEFAULT_LANG, "already_not_subscribed"),
-            reply_markup=ReplyKeyboardRemove(),
+            reply_markup=unsubscribed_menu(DEFAULT_LANG),
         )
         return
     lang = user["lang"]
     await remove_user(msg.chat.id)
     await clear_tasks(msg.chat.id)
     await delete_message_id(msg.chat.id)
-    await msg.answer(t(lang, "unsubscribed"), reply_markup=ReplyKeyboardRemove())
+    await msg.answer(t(lang, "unsubscribed"), reply_markup=unsubscribed_menu(lang))
 
 
 # ── Language selection ─────────────────────────────────────────────────────────
@@ -209,7 +240,7 @@ async def set_language(msg: Message):
     user["lang"] = lang_code
     await msg.answer(
         t(lang_code, "language_set"),
-        reply_markup=main_menu(lang_code, user["tamo_user"]),
+        reply_markup=main_menu(lang_code, user.get("telegram_username")),
     )
 
 
@@ -221,24 +252,32 @@ async def btn_unsub(msg: Message, state: FSMContext):
     await _do_unsub(msg, state)
 
 
+@router.message(F.text.in_({t(lang, "btn_subscribe") for lang in LANG_NAMES}))
+async def btn_subscribe(msg: Message, state: FSMContext):
+    # Кнопка «Подписаться» для неподписанных — просто вызывает /sub логику
+    await cmd_sub(msg, state)
+
+
 # ── Подменю: Еще…, Справочно, Настройки, Назад ──────────────────────────────────
 
 
 @router.message(F.text.in_({t(lang, "btn_more") for lang in LANG_NAMES}))
-async def btn_more(msg: Message):
+async def btn_more(msg: Message, state: FSMContext):
     user = await get_user(msg.chat.id)
     if not user:
         await msg.answer(t(DEFAULT_LANG, "not_subscribed"))
         return
+    await state.update_data(menu="more")
     await msg.answer(t(user["lang"], "btn_more"), reply_markup=more_menu(user["lang"]))
 
 
 @router.message(F.text.in_({t(lang, "btn_reference") for lang in LANG_NAMES}))
-async def btn_reference(msg: Message):
+async def btn_reference(msg: Message, state: FSMContext):
     user = await get_user(msg.chat.id)
     if not user:
         await msg.answer(t(DEFAULT_LANG, "not_subscribed"))
         return
+    await state.update_data(menu="reference")
     await msg.answer(
         t(user["lang"], "btn_reference"),
         reply_markup=reference_menu(user["lang"]),
@@ -246,11 +285,12 @@ async def btn_reference(msg: Message):
 
 
 @router.message(F.text.in_({t(lang, "btn_settings") for lang in LANG_NAMES}))
-async def btn_settings(msg: Message):
+async def btn_settings(msg: Message, state: FSMContext):
     user = await get_user(msg.chat.id)
     if not user:
         await msg.answer(t(DEFAULT_LANG, "not_subscribed"))
         return
+    await state.update_data(menu="settings")
     silent = bool(user.get("silent", 0))
     await msg.answer(
         t(user["lang"], "btn_settings"),
@@ -259,15 +299,24 @@ async def btn_settings(msg: Message):
 
 
 @router.message(F.text.in_({t(lang, "btn_back") for lang in LANG_NAMES}))
-async def btn_back(msg: Message):
+async def btn_back(msg: Message, state: FSMContext):
     user = await get_user(msg.chat.id)
     if not user:
         await msg.answer(t(DEFAULT_LANG, "not_subscribed"))
         return
-    await msg.answer(
-        t(user["lang"], "main_menu"),
-        reply_markup=main_menu(user["lang"], user["tamo_user"]),
-    )
+    data = await state.get_data()
+    menu = data.get("menu", "main")
+    lang = user["lang"]
+    telegram_username = user.get("telegram_username")
+    if menu in ("reference", "settings"):
+        await state.update_data(menu="more")
+        await msg.answer(t(lang, "btn_more"), reply_markup=more_menu(lang))
+    else:
+        await state.update_data(menu="main")
+        await msg.answer(
+            t(lang, "main_menu"),
+            reply_markup=main_menu(lang, telegram_username),
+        )
 
 
 @router.message(F.text.in_({t(lang, "btn_silent") for lang in LANG_NAMES}))

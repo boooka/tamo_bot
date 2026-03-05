@@ -26,6 +26,7 @@ from handlers.schedule import (
 )
 from handlers.master import router as master_router
 from i18n import get_translator, init_translator
+from utils.auto_delete import AutoDeleteMiddleware
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
@@ -60,6 +61,8 @@ async def main():
         logger.info("Master user: %s", MASTER_USER)
 
     dp = Dispatcher(storage=MemoryStorage())
+    dp.message.outer_middleware(AutoDeleteMiddleware())
+    dp.callback_query.outer_middleware(AutoDeleteMiddleware())
 
     dp.include_router(master_router)  # master first — more specific filters
     dp.include_router(auth_router)

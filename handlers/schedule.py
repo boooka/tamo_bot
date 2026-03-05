@@ -31,6 +31,7 @@ from db.queries import (
 from i18n import t, LANG_NAMES, get_translator, get_subject_emoji
 from scheduler.checker import check_all_users
 from tamo.session import TamoClient
+from utils.auto_delete import schedule_auto_delete
 from utils.logging_decorators import log_remote_call
 
 router = Router()
@@ -53,6 +54,7 @@ async def send_message(bot: Bot, msg, text: str, **extra):
     sent = await bot.send_message(msg.chat.id, text, parse_mode=parse_mode, **extra)
     await save_message_id(msg.chat.id, sent.message_id)
     await increment_messages_sent()
+    return sent
 
 
 # ── Homework text ─────────────────────────────────────────────────────────────
@@ -99,13 +101,10 @@ async def show_schedule(msg: Message, bot: Bot):
         await msg.answer(t("ru", "not_subscribed"))
         return
     lang = user["lang"]
-    wait = await msg.answer(t(lang, "loading"))
-
     client = TamoClient(user["tamo_user"], user["tamo_pass"])
     ok = await client.login()
-
     if not ok:
-        await wait.edit_text(t(lang, "tamo_login_fail"))
+        await msg.answer(t(lang, "tamo_login_fail"))
         await client.close()
         return
 
@@ -116,7 +115,6 @@ async def show_schedule(msg: Message, bot: Bot):
     lines = [t(lang, "schedule_title", date=today)]
     if not schedule_data:
         lines.append(t(lang, "no_schedule"))
-
     else:
         fields = ["subject", "teacher"]
         day_schedule = await get_translator().tr_list(
@@ -137,12 +135,9 @@ async def show_schedule(msg: Message, bot: Bot):
             lines.append(f"\n{i}. <b>{subj}</b> {time_}   👤 {teacher}")
 
     text = "\n".join(lines)
-    await send_message(bot, msg, text)
-
-    try:
-        await wait.delete()
-    except Exception:
-        pass
+    sent = await send_message(bot, msg, text)
+    if not schedule_data and sent:
+        schedule_auto_delete(bot, msg.chat.id, sent.message_id, msg.message_id)
 
 
 # ── Homework (только на «сегодня» по правилу 15:00, одно сообщение-checklist) ───
@@ -188,7 +183,9 @@ async def show_homework(msg: Message, bot: Bot):
         ))
         return
     text, keyboard = build_checklist_message(tasks, lang, due_str)
-    await send_message(bot, msg, text, reply_markup=keyboard)
+    sent = await send_message(bot, msg, text, reply_markup=keyboard)
+    if not tasks and sent:
+        schedule_auto_delete(bot, msg.chat.id, sent.message_id, msg.message_id)
 
 
 # ── Другая дата: календарь (inline), затем домашка на выбранную дату ───────────
@@ -221,14 +218,15 @@ def _calendar_keyboard(min_date_str: str, max_date_str: str) -> InlineKeyboardMa
 
 
 @router.message(F.text.in_({t(lang, "btn_other_date") for lang in LANG_NAMES}))
-async def show_other_date_calendar(msg: Message):
+async def show_other_date_calendar(msg: Message, bot: Bot):
     user = await get_user(msg.chat.id)
     if not user:
         await msg.answer(t("ru", "not_subscribed"))
         return
     min_d, max_d = await get_task_due_date_bounds(msg.chat.id)
     if not min_d or not max_d:
-        await msg.answer(t(user["lang"], "no_homework"))
+        sent = await msg.answer(t(user["lang"], "no_homework"))
+        schedule_auto_delete(bot, msg.chat.id, sent.message_id, msg.message_id)
         return
     await msg.answer(
         t(user["lang"], "choose_date"),
@@ -341,18 +339,17 @@ def _format_created_at(created_at_str: str | None) -> str:
     )
 )
 @router.message(Command("diary"))
-async def show_diary(msg: Message):
+async def show_diary(msg: Message, bot: Bot):
     """Дневник: только данные текущего пользователя из API, сериализация в Grade, красивый вывод по дням."""
     user = await get_user(msg.chat.id)
     if not user:
         await msg.answer(t("ru", "not_subscribed"))
         return
     lang = user["lang"]
-    wait = await msg.answer(t(lang, "loading"))
     client = TamoClient(user["tamo_user"], user["tamo_pass"])
     ok = await client.login()
     if not ok:
-        await wait.edit_text(t(lang, "tamo_login_fail"))
+        await msg.answer(t(lang, "tamo_login_fail"))
         if hasattr(client, "close"):
             await client.close()
         return
@@ -361,13 +358,13 @@ async def show_diary(msg: Message):
         await client.close()
     await upsert_grades(msg.chat.id, api_grades)
     grades = await get_grades(msg.chat.id)
-    await wait.delete()
 
     lines = [t(lang, "diary_title"), ""]
     if not grades:
         lines.append(t(lang, "no_data"))
-        await msg.answer("\n".join(lines), parse_mode="HTML")
+        sent = await msg.answer("\n".join(lines), parse_mode="HTML")
         await increment_messages_sent()
+        schedule_auto_delete(bot, msg.chat.id, sent.message_id, msg.message_id)
         return
 
     # Группировка по дате (grade_date), внутри по предмету
@@ -413,7 +410,7 @@ async def show_diary(msg: Message):
     )
 )
 @router.message(Command("exams"))
-async def show_exams(msg: Message):
+async def show_exams(msg: Message, bot: Bot):
     user = await get_user(msg.chat.id)
     if not user:
         await msg.answer(t("ru", "not_subscribed"))
@@ -431,8 +428,10 @@ async def show_exams(msg: Message):
             lines.append(f"\n📝 <b>{subj}</b> — {date_str}")
             if desc:
                 lines.append(f"   {desc}")
-    await msg.answer("\n".join(lines), parse_mode="HTML")
+    sent = await msg.answer("\n".join(lines), parse_mode="HTML")
     await increment_messages_sent()
+    if not exams and sent:
+        schedule_auto_delete(bot, msg.chat.id, sent.message_id, msg.message_id)
 
 
 # ── Lessons ────────────────────────────────────────────────────────────────────
@@ -442,19 +441,17 @@ async def show_exams(msg: Message):
     F.text.func(lambda t: any(w in t for w in ["Уроки", "Pamokos", "Lessons"]))
 )
 @router.message(Command("lessons"))
-async def show_lessons(msg: Message):
+async def show_lessons(msg: Message, bot: Bot):
     user = await get_user(msg.chat.id)
     if not user:
         await msg.answer(t("ru", "not_subscribed"))
         return
     lang = user["lang"]
-    wait = await msg.answer(t(lang, "loading"))
-
     client = TamoClient(user["tamo_user"], user["tamo_pass"])
     ok = await client.login()
     if not ok:
         await client.close()
-        await wait.edit_text(t(lang, "tamo_login_fail"))
+        await msg.answer(t(lang, "tamo_login_fail"))
         return
     lessons_data = await client.get_lessons()
     await client.close()
@@ -468,7 +465,13 @@ async def show_lessons(msg: Message):
         if topic:
             lines_lessons.append(f"   📖 {topic}")
 
-    await wait.edit_text("\n".join(lines_lessons), parse_mode="HTML")
+    text_lessons = "\n".join(lines_lessons)
+    if lessons_data:
+        await msg.answer(text_lessons, parse_mode="HTML")
+    else:
+        sent = await msg.answer(text_lessons, parse_mode="HTML")
+        if sent:
+            schedule_auto_delete(bot, msg.chat.id, sent.message_id, msg.message_id)
     await increment_messages_sent()
 
 

@@ -4,3 +4,8 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+backups/
+deploy/remote.conf
+deploy/remote.conf.local
+data/
+

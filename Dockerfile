@@ -13,11 +13,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends git && \
     rm -rf /tmp/Tamo-API && \
     apt-get purge -y git && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 
-    # git clone --depth=1 https://github.com/justinas2314/Tamo-API.git /tmp/TamoAPI && \
-    # cp -r /tmp/TamoAPI/TamoAPI /app/TamoAPI && \
-    # rm -rf /tmp/TamoAPI && \
-
-
 # ── runtime stage ─────────────────────────────────────────────────────────────
 FROM base AS runtime
 WORKDIR /app
