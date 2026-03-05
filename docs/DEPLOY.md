@@ -1,21 +1,21 @@
 # Проверки перед деплоем и запуск
 
-## Деплой на удалённый сервер (192.168.1.17:8222)
+## Деплой на удалённый сервер (пример)
 
-Параметры подключения: **boo@192.168.1.17** порт **8222**.
+Параметры подключения (пример): **deploy_user@example.com@deploy.example.com** порт **2222**.
 
 1. **Конфигурация** лежит в `deploy/remote.conf`:
-   - `REMOTE_USER=boo`
-   - `REMOTE_HOST=192.168.1.17`
-   - `REMOTE_PORT=8222`
+   - `REMOTE_USER=deploy_user`
+   - `REMOTE_HOST=deploy.example.com`
+   - `REMOTE_PORT=2222`
    - `REMOTE_DIR=~/tamo_bot`
    - При необходимости скопируйте в `deploy/remote.conf.local` и измените (этот файл не уходит на сервер при `push`).
 
-2. **Первый раз на сервере:**
+2. **Первый раз на сервере (пример):**
    ```bash
    ./deploy/deploy-remote.sh setup
    ```
-   Затем на сервере задать `BOT_TOKEN` и `FERNET_KEY` в `~/tamo_bot/.env` (через `ssh -p 8222 boo@192.168.1.17` и редактирование файла или `scp -P 8222 .env boo@192.168.1.17:~/tamo_bot/`). После этого:
+   Затем на сервере задать `BOT_TOKEN` и `FERNET_KEY` в `~/tamo_bot/.env` (через `ssh -p 2222 deploy_user@deploy.example.com` и редактирование файла или `scp -P 2222 .env deploy_user@deploy.example.com:~/tamo_bot/`). После этого:
    ```bash
    ./deploy/deploy-remote.sh start
    ```

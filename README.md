@@ -8,11 +8,26 @@ Telegram-бот для расписания уроков и домашних з�
 - Расписание уроков на сегодня и ближайшие дни
 - Список домашних заданий в одном сообщении (обновляется автоматически)
 - Оценки из дневника
-- Сообщения (общие шлольные, личные учащегося) 
+- Сообщения (общие школьные, личные учащегося)
 - Запланированные контрольные
 - Выбор произвольной даты с дневником, домашними заданиями и расписанием
 - Автоматическая проверка новых заданий каждые N минут, также есть возможность отписаться
 - Выбор языка (Литовский, Русский, Украинский, Английский)
+
+---
+
+## TL;DR
+
+- **Домашка**: один checklist на день, задачи с emoji-предметами; логика показа «сегодня/завтра» по правилу 15:00; просмотр на произвольную дату через inline-календарь.
+- **Меню**: главное меню — «Домашка» и «Расписание», подменю «Еще…» → «Дневник», «Сообщения», «Справочно», «Настройки»; кнопка админки появляется по Telegram-username (`MASTER_USER`).
+- **Настройки**: «Тишина»/«Проснуться» (отключение автообновлений), выбор языка, «Другая дата» для домашки.
+- **Дневник и оценки**: данные только текущего пользователя, красиво сгруппированы по дням; оценки нормализованы в модель `Grade` с темой, описанием, учителем и временем появления в БД.
+- **Перевод и интеграции**: все удалённые вызовы (Telegram, tamo.lt, DeepL) логируются через декоратор; перевод сначала ищется в таблице `dictionary`, затем в DeepL, с батч-запросами и сохранением в БД.
+- **Анти-спам**: информационные ответы «нет данных» и соответствующие запросы автоматически удаляются через несколько секунд или при следующем действии пользователя.
+- **Деплой**: локальный `deploy.sh` и удалённый `deploy/deploy-remote.sh` для сервера из настроек `deploy/remote.conf`, с rsync и `docker compose up -d --build`.
+
+Подробнее по архитектуре: см. `docs/ARCHITECTURE.md`.  
+Подробный чек-лист перед деплоем и сценарии запуска: `docs/DEPLOY.md`.
 
 
 ---
@@ -62,22 +77,14 @@ nano .env  # или любой редактор
 ## Запуск без Docker (разработка)
 
 ```bash
-# 1. Создать виртуальное окружение
-python3 -m venv .venv && source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate   # виртуальное окружение
+pip install -r requirements.txt                      # зависимости
 
-# 2. Установить зависимости
-pip install -r requirements.txt
-
-# 3. Установить TamoAPI
 git clone https://github.com/justinas2314/Tamo-API.git
-cp -r Tamo-API/TamoAPI ./TamoAPI
+cp -r Tamo-API/TamoAPI ./TamoAPI                     # локальная копия TamoAPI
 
-# 4. Настроить .env
-cp .env.example .env
-# Заполнить BOT_TOKEN и FERNET_KEY
-
-# 5. Запустить
-python main.py
+cp .env.example .env                                 # настроить .env (BOT_TOKEN, FERNET_KEY и др.)
+python main.py                                       # запустить бота
 ```
 
 ---
@@ -86,69 +93,65 @@ python main.py
 
 ```
 tamo_bot/
+├── README.md               # этот файл
 ├── main.py                 # точка входа
 ├── config.py               # настройки из .env
 ├── requirements.txt
 ├── Dockerfile
 ├── docker-compose.yml
-├── deploy.sh               # скрипт управления на сервере
 ├── .env.example
+├── .gitignore
+├── .dockerignore
 ├── docs/
-│   ├── ARCHITECTURE.md     # архитектура, переводчик, логирование, сериализаторы
-│   └── DEPLOY.md           # проверки перед деплоем и запуск
+│   ├── ARCHITECTURE.md     # подробная архитектура, переводчик, логирование, сериализаторы
+│   └── DEPLOY.md           # чек-лист перед деплоем, сценарии запуска (локально и удалённо)
+├── deploy/
+│   ├── deploy-local.sh     # удобный запуск/пересборка локально (обёртка над deploy.sh)
+│   ├── deploy-remote.sh    # деплой на удалённый сервер (rsync + docker compose)
+│   ├── remote.conf         # параметры удалённого сервера (user, host, port, dir)
+│   └── remote.conf.local.example
 ├── db/
-│   ├── models.py           # SQLite, модели (User, Task, Dictionary, …)
-│   └── queries.py         # CRUD и работа с БД
+│   ├── models.py           # SQLite, модели (User, Task, Grade, Dictionary, …)
+│   └── queries.py          # CRUD и работа с БД, бизнес-логика выборок
 ├── handlers/
-│   ├── auth.py            # /start, /sub, /unsub (FSM)
-│   ├── keyboards.py       # общие клавиатуры (homework_keyboard)
-│   ├── schedule.py        # расписание, домашка, дневник, экзамены, уроки, сообщения
-│   └── serializer.py     # Pydantic-модели и homework_from_tamo_raw()
+│   ├── auth.py             # /start, /sub, /unsub, меню, настройки, админ-кнопка
+│   ├── keyboards.py        # общие клавиатуры и сборка checklist / InputChecklist
+│   ├── schedule.py         # расписание, домашка, дневник, экзамены, уроки, сообщения
+│   ├── master.py           # админ-панель (статистика, «лучший ученик», отписка по логину)
+│   └── serializer.py       # Pydantic-модели и homework_from_tamo_raw()
 ├── i18n/
-│   ├── strings.py         # статические строки UI и коды языков
-│   └── translator.py      # перевод: БД dictionary → DeepL, батч, сохранение в БД
+│   ├── strings.py          # статические строки UI, SUBJECT_EMOJI, коды языков
+│   └── translator.py       # перевод: БД dictionary → DeepL, батчи, сохранение в БД
 ├── tamo/
-│   └── session.py         # обёртка над TamoAPI.asyn (логирование вызовов)
+│   └── session.py          # обёртка над TamoAPI.asyn (логирование вызовов, нормализация данных)
 ├── scheduler/
-│   └── checker.py         # фоновый polling и уведомления
+│   └── checker.py          # фоновый polling и уведомления, автообновление расписания
+├── alembic/
+│   └── env.py              # конфигурация Alembic для миграций
 ├── utils/
-│   └── logging_decorators.py  # декоратор log_remote_call для Telegram/Tamo/DeepL
-└── tests/
-    ├── test_serializer.py
-    ├── test_translator.py
-    └── test_logging_decorators.py
+│   ├── __init__.py
+│   ├── logging_decorators.py  # декоратор log_remote_call для Telegram/Tamo/DeepL
+│   └── auto_delete.py         # автоудаление пар «запрос + ответ» для служебных сообщений
+├── tests/
+│   ├── __init__.py
+│   ├── test_serializer.py        # форматирование домашки и утилиты сериализатора
+│   ├── test_translator.py        # ожидаемые коды языков для DeepL
+│   └── test_logging_decorators.py# поведение декоратора логирования
+└── TamoAPI/                    # сторонняя библиотека Tamo-API (клонируется при сборке Docker-образа)
+    └── asyn/…                  # используется только внутри контейнера
 ```
 
 ---
 
-## Перевод и кэш (dictionary)
+## Документация
 
-- Перевод динамического контента (предметы, тексты заданий, сообщения): сначала поиск в таблице `dictionary`, при отсутствии — запрос к DeepL, результат сохраняется в БД.
-- Для списков (расписание, домашка) значения полей собираются в один батч, один запрос к DeepL, затем каждый перевод пишется в `dictionary` и подставляется в ответ.
+- **Архитектура и поведение бота**: `docs/ARCHITECTURE.md`
+  - Логирование удалённых вызовов, переводчик и таблица `dictionary`, сериализаторы и форматирование домашки/оценок, связи модулей.
+- **Деплой, проверки и запуск**: `docs/DEPLOY.md`
+  - Чек-лист перед деплоем (`ruff`, `unittest`), переменные окружения, запуск с Docker и без, деплой на удалённый сервер через `deploy/deploy-remote.sh`.
 
-Подробнее: `docs/ARCHITECTURE.md`.
+Рекомендуемый порядок чтения:
 
-## Проверки и тесты
-
-```bash
-ruff check . --exclude TamoAPI
-ruff format . --exclude TamoAPI
-python -m unittest discover -s tests -p "test_*.py" -v
-```
-
-Чек-лист перед деплоем: `docs/DEPLOY.md`.
-
-## Что нужно доделать
-
-- [ ] Раскомментировать TODO-блоки в `tamo/session.py` после установки TamoAPI
-- [ ] Проверить формат данных `tvarkarastis` под свою школу
-- [ ] Настроить `CHECK_INTERVAL_MINUTES` в `.env`
-
----
-
-## База данных
-
-SQLite-файл хранится в Docker volume `tamo_data` → `/app/data/tamo_bot.db`.  
-Данные **переживают** пересборку образа и перезапуск контейнера.
-
-Бэкап: `./deploy.sh backup` → сохраняется в `./backups/tamo_bot_TIMESTAMP.db`
+1. Этот `README.md` — общее представление и быстрый старт.
+2. `docs/ARCHITECTURE.md` — как устроен бот внутри.
+3. `docs/DEPLOY.md` — как правильно собирать и запускать в разных окружениях.
