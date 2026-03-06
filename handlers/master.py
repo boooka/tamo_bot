@@ -20,7 +20,6 @@ from db.queries import (
     get_best_user,
 )
 from i18n import t, LANG_NAMES
-from handlers.auth import main_menu
 
 router = Router()
 

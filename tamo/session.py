@@ -4,9 +4,10 @@ Async wrapper around TamoAPI (https://github.com/justinas2314/Tamo-API).
 All methods return normalized dicts. Логирование удалённых вызовов через декоратор.
 """
 
-import datetime
+from datetime import datetime, date, timedelta
 import hashlib
 import logging
+import re
 
 from handlers.serializer import homework_from_tamo_raw
 from utils.logging_decorators import log_remote_call
@@ -63,25 +64,36 @@ class TamoClient:
             except Exception:
                 pass
             self._session = None
+    
+    @property
+    def is_logged_in(self):
+        return self._session is not None
 
     @log_remote_call("tamo")
-    async def get_todays_schedule(self) -> list[list[dict]]:
+    async def get_todays_schedule(self, on_date: date | None = None) -> list[list[dict]]:
         """
         Returns list of days, each day list of lessons.
         Shape: [[{'subject', 'time', 'teacher'}, ...], ...]
         """
+        kwargs = {}
+        full = on_date is None
+        if not full:
+            kwargs = {"savaite":on_date.strftime("%Y-%m-%d")}
+        on_date = on_date or date.today()
         try:
-            week_schedule = await self._session.tvarkarastis()
+            week_schedule = await self._session.tvarkarastis(**kwargs)
+            if full:
+                week_schedule = [week_schedule[on_date.weekday()]]
             return [
                 [
                     {
-                        "subject": (lesson.get("dalykas") or "").split("\n")[0],
-                        "time": lesson.get("laikas", ""),
-                        "teacher": " ".join(
-                            (lesson.get("dalykas") or "").split(" ")[-2:]
-                        )
-                        if lesson.get("dalykas")
-                        else "",
+                        "number": lesson.get("numeris"),
+                        "start": lesson.get("pradzia"),
+                        "end": lesson.get("pabaiga"),
+                        "teacher": " ".join(lesson.get("dalykas").strip().split(" ")[-2:]),
+                        "lesson": "".join(re.findall(r"^\s*([\w+\s+]+)\(?", lesson.get("dalykas").splitlines()[0])).strip(),
+                        "lesson2": "".join(re.findall(r"\(([\w+\s+]+)\)", lesson.get("dalykas").splitlines()[0])).strip(),
+                        "date": on_date + timedelta(days=week_schedule.index(day_schedule) - on_date.weekday()),
                     }
                     for lesson in day_schedule
                 ]
@@ -105,7 +117,7 @@ class TamoClient:
         raw = await self._session.dienynas(metai, menuo)
         ivertinimai = raw.get("ivertinimai", []) if isinstance(raw, dict) else []
         result = []
-        now = datetime.datetime.now()
+        now = datetime.now()
         for item in ivertinimai:
             subj = item.get("dalykas", "")
             grade = str(item.get("ivertinimas", item.get("pazymys", "")))

@@ -4,6 +4,7 @@ import aiohttp
 from TamoAPI.asyn import scraper
 
 
+
 class TamoSession:
     """
     Tamo paskyra atjungia po tam tikro laiko tarpo ir šis API nežino kada tai įvyks, tai jeigu

@@ -47,7 +47,6 @@ def schedule_auto_delete(
             pass
 
     async def _job() -> None:
-        await asyncio.sleep(_AUTO_DELETE_DELAY)
         if _pending.pop(chat_id, None) is None:
             return  # уже отменено (пользователь нажал другую кнопку)
         await _delete_pair(bot, chat_id, bot_message_id, user_message_id)

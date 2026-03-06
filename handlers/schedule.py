@@ -3,6 +3,7 @@ All data display handlers: schedule, homework, diary, exams, lessons, messages.
 Includes checkbox callbacks and message editing.
 """
 
+from collections import defaultdict
 from datetime import date, datetime, timedelta
 import logging
 from aiogram import Router, F, Bot
@@ -10,10 +11,19 @@ from aiogram import Dispatcher
 from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
 from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from config import BOT_TOKEN, CHECK_INTERVAL_MINUTES, BUSINESS_CONNECTION_ID
+from handlers.auth import (
+    main_menu,
+    more_menu,
+    reference_menu,
+    settings_menu,
+    unsubscribed_menu,
+)
 from handlers.keyboards import build_checklist_message, build_input_checklist
+from handlers.master import master_submenu
 from db.queries import (
     get_user,
     get_tasks,
@@ -84,6 +94,14 @@ async def _homework_text(tasks: list[dict], lang: str) -> str:
 # ── Schedule ───────────────────────────────────────────────────────────────────
 
 
+def get_on_date() -> date:
+    today = datetime.today().date()
+    if datetime.now().hour < 15:
+        return today
+    delta = 3 if today.weekday() >= 4 else 1
+    return today + timedelta(days=delta)
+
+
 @router.message(
     F.text.func(
         lambda t: (
@@ -102,47 +120,41 @@ async def show_schedule(msg: Message, bot: Bot):
         return
     lang = user["lang"]
     client = TamoClient(user["tamo_user"], user["tamo_pass"])
-    ok = await client.login()
-    if not ok:
-        await msg.answer(t(lang, "tamo_login_fail"))
-        await client.close()
-        return
-
-    schedule_data = await client.get_todays_schedule()
-    await client.close()
-
-    today = date.today().strftime("%d.%m.%Y")
-    lines = [t(lang, "schedule_title", date=today)]
+    if not client.is_logged_in:
+        ok = await client.login()
+        if not ok:
+            await msg.answer(t(lang, "tamo_login_fail"))
+            await client.close()
+            return
+    
+    on_date=get_on_date()
+    schedule_data = await client.get_todays_schedule(on_date)
+    
+    template ="{number}. {s}-{e} {lesson} {teacher}"
+    lines = [t(lang, "schedule_title", date=on_date)]
     if not schedule_data:
         lines.append(t(lang, "no_schedule"))
     else:
-        fields = ["subject", "teacher"]
+        fields = ["lesson", "teacher"]
+        
         day_schedule = await get_translator().tr_list(
             schedule_data[0] if schedule_data else [], fields, lang
         )
-        for i, lesson in enumerate(day_schedule, 1):
-            subj = (
-                lesson["subject_translated"]
-                if "subject_translated" in lesson
-                else lesson["subject"]
-            )
-            time_ = lesson.get("time", "")
-            teacher = (
-                lesson["teacher_translated"]
-                if "teacher_translated" in lesson
-                else lesson["teacher"]
-            )
-            lines.append(f"\n{i}. <b>{subj}</b> {time_}   👤 {teacher}")
+        for lesson in day_schedule:
+            lesson["s"] = "{h}:{m}".format(**lesson["start"])
+            lesson["e"] = "{h}:{m}".format(**lesson["end"])
+            for field in fields:
+                idx = f"{field}_translated"
+                if idx in lesson:
+                    lesson[field] = lesson[idx]
+            lines.append(template.format(**defaultdict(lambda: "", lesson)))
 
     text = "\n".join(lines)
     sent = await send_message(bot, msg, text)
     if not schedule_data and sent:
         schedule_auto_delete(bot, msg.chat.id, sent.message_id, msg.message_id)
 
-
 # ── Homework (только на «сегодня» по правилу 15:00, одно сообщение-checklist) ───
-
-
 @router.message(
     F.text.in_({t(lang, "btn_homework_short") for lang in LANG_NAMES})
     | F.text.func(
@@ -347,12 +359,13 @@ async def show_diary(msg: Message, bot: Bot):
         return
     lang = user["lang"]
     client = TamoClient(user["tamo_user"], user["tamo_pass"])
-    ok = await client.login()
-    if not ok:
-        await msg.answer(t(lang, "tamo_login_fail"))
-        if hasattr(client, "close"):
-            await client.close()
-        return
+    if not client.is_logged_in:
+        ok = await client.login()
+        if not ok:
+            await msg.answer(t(lang, "tamo_login_fail"))
+            if hasattr(client, "close"):
+                await client.close()
+            return
     api_grades = await client.get_grades()
     if hasattr(client, "close"):
         await client.close()
@@ -382,18 +395,16 @@ async def show_diary(msg: Message, bot: Bot):
             topic = await _tr(g.get("topic") or "", lang) if g.get("topic") else ""
             desc = await _tr(g.get("description") or "", lang) if g.get("description") else ""
             teacher = g.get("teacher") or ""
-            created = _format_created_at(g.get("created_at"))
             grade_val = g.get("grade", "")
-            parts = [f"{emoji} <b>{subj_tr}</b>", f"<b>{grade_val}</b>"]
+            parts = [f"<b>{grade_val}</b>", f"{emoji} {subj_tr}"]
+            if desc:
+                parts.append("<i>%s</i>" % desc[:30])
+            
             if topic:
                 parts.append(f"Тема: {topic[:60]}")
-            if desc:
-                parts.append(desc[:80])
             if teacher:
                 parts.append(f"👤 {teacher}")
-            if created:
-                parts.append(f"📆 {created}")
-            lines.append("  " + " | ".join(parts))
+            lines.append(" " + " |".join(parts))
         lines.append("")
     await msg.answer("\n".join(lines).strip(), parse_mode="HTML")
     await increment_messages_sent()
@@ -512,6 +523,40 @@ async def show_messages(msg: Message):
 
     await msg.answer("\n".join(lines), parse_mode="HTML")
     await increment_messages_sent()
+
+
+# ── Fallback: обрабатываем апдейты, не попавшие в другие хендлеры ─────────────
+# Убирает лог "Update is not handled" (случайный текст, неизвестный callback и т.п.)
+
+
+@router.callback_query()
+async def fallback_callback(callback: CallbackQuery) -> None:
+    """Любой callback без своего хендлера — просто отвечаем, чтобы снять «загрузку»."""
+    await callback.answer()
+
+
+@router.message()
+async def fallback_message(msg: Message, state: FSMContext) -> None:
+    """Любое сообщение без своего хендлера — подсказка и актуальная клавиатура меню."""
+    user = await get_user(msg.chat.id)
+    lang = user["lang"] if user else "ua"
+    if not user:
+        reply_markup = unsubscribed_menu(lang)
+    else:
+        data = await state.get_data()
+        menu = data.get("menu", "main")
+        if menu == "master":
+            reply_markup = master_submenu(lang)
+        elif menu == "more":
+            reply_markup = more_menu(lang)
+        elif menu == "reference":
+            reply_markup = reference_menu(lang)
+        elif menu == "settings":
+            silent = bool(user.get("silent", 0))
+            reply_markup = settings_menu(lang, silent)
+        else:
+            reply_markup = main_menu(lang, user.get("telegram_username"))
+    await msg.answer(t(lang, "use_menu"), reply_markup=reply_markup)
 
 
 def setup_scheduler(bot: Bot) -> AsyncIOScheduler:

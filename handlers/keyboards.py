@@ -3,12 +3,12 @@
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardMarkup
 
 from i18n import t, get_subject_emoji
 
 if TYPE_CHECKING:
-    from aiogram.types import InputChecklist, InputChecklistTask
+    from aiogram.types import InputChecklist
 
 
 def _format_due_display(due_date_str: str | None) -> str:

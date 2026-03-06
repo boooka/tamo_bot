@@ -54,7 +54,7 @@ def log_remote_call(scope: str = "remote"):
                     "remote_call ok | %s | %.3fs | args=%s",
                     name,
                     elapsed,
-                    _safe_repr(args, kwargs)[:200],
+                    _safe_repr(args, kwargs, )[:200] + " | result=" + repr(result),
                 )
                 return result
             except Exception as e:
@@ -64,6 +64,7 @@ def log_remote_call(scope: str = "remote"):
                     name,
                     elapsed,
                     type(e).__name__,
+                    str(e),
                     exc_info=True,
                 )
                 raise
@@ -88,6 +89,7 @@ def log_remote_call(scope: str = "remote"):
                     name,
                     elapsed,
                     type(e).__name__,
+                    str(e),
                     exc_info=True,
                 )
                 raise

@@ -71,27 +71,27 @@ case "$cmd" in
       --exclude='__pycache__' --exclude='*.pyc' \
       "$PROJECT_ROOT/" \
       "$REMOTE:$REMOTE_DIR/"
-    info "Запуск ./deploy.sh setup на сервере (создание .env и FERNET_KEY при необходимости)..."
-    ssh_cmd "cd $REMOTE_DIR && ./deploy.sh setup" || true
+    info "Запуск ./deploy/deploy-local.sh setup на сервере (создание .env и FERNET_KEY при необходимости)..."
+    ssh_cmd "cd $REMOTE_DIR && ./deploy/deploy-local.sh setup" || true
     info "Готово. Задайте BOT_TOKEN в .env на сервере ($REMOTE_DIR/.env), затем: ./deploy/deploy-remote.sh start"
     ;;
   start)
-    ssh_cmd "cd $REMOTE_DIR && ./deploy.sh start"
+    ssh_cmd "cd $REMOTE_DIR && ./deploy/deploy-local.sh start"
     ;;
   stop)
-    ssh_cmd "cd $REMOTE_DIR && ./deploy.sh stop"
+    ssh_cmd "cd $REMOTE_DIR && ./deploy/deploy-local.sh stop"
     ;;
   restart)
-    ssh_cmd "cd $REMOTE_DIR && ./deploy.sh restart"
+    ssh_cmd "cd $REMOTE_DIR && ./deploy/deploy-local.sh restart"
     ;;
   logs)
-    ssh_cmd "cd $REMOTE_DIR && ./deploy.sh logs"
+    ssh_cmd "cd $REMOTE_DIR && ./deploy/deploy-local.sh logs"
     ;;
   status)
-    ssh_cmd "cd $REMOTE_DIR && ./deploy.sh status"
+    ssh_cmd "cd $REMOTE_DIR && ./deploy/deploy-local.sh status"
     ;;
   backup)
-    ssh_cmd "cd $REMOTE_DIR && ./deploy.sh backup"
+    ssh_cmd "cd $REMOTE_DIR && ./deploy/deploy-local.sh backup"
     ;;
   ssh)
     ssh_cmd "cd $REMOTE_DIR && exec \$SHELL"
